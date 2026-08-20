@@ -1,0 +1,127 @@
+import type { PermissionKey } from "@/lib/permissions";
+import type {
+  ClientType,
+  InterestedIn,
+  Source,
+  Stage,
+  ActivityType,
+  CallOutcome,
+  ProjectType,
+  ProjectMaterial,
+  ProjectStatus,
+  ServiceRequestType,
+  ServiceRequestStatus,
+  Role,
+} from "@/lib/constants";
+
+export type OwnerRef = {
+  _id: string;
+  name: string;
+  email: string;
+};
+
+export type ActivityEntry = {
+  _id: string;
+  type: ActivityType;
+  text: string;
+  date: string;
+  by: string;
+  /** Present only on call entries. */
+  outcome?: CallOutcome | null;
+  durationMinutes?: number | null;
+};
+
+export type LeadClient = {
+  _id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  clientType?: ClientType;
+  interestedIn: InterestedIn[];
+  source: Source;
+  stage: Stage;
+  owner: OwnerRef | string;
+  estimatedBudget?: number;
+  isHot?: boolean;
+  nextFollowUpDate?: string;
+  tags: string[];
+  activityLog: ActivityEntry[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  // Set server-side on list responses: the Customer this lead was converted
+  // into, or null. Used to guard against double-conversion in the UI.
+  convertedCustomerId?: string | null;
+};
+
+export type TeamMember = {
+  _id: string;
+  name: string;
+  email: string;
+  role: Role;
+  status: "active" | "pending" | "deactivated";
+  /** This member's own permission keys — the role is only a template. */
+  permissions?: PermissionKey[];
+  createdAt: string;
+  /**
+   * How many records this member owns, for the removal warning. Only sent to
+   * callers holding team.remove, so absent on the ?assignable=1 fetch the
+   * reassign dropdowns use.
+   */
+  ownedLeads?: number;
+  ownedCustomers?: number;
+};
+
+export type CustomerClient = {
+  _id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  clientType?: ClientType;
+  /** Carried over from the lead on conversion; informational only. */
+  interestedIn: InterestedIn[];
+  convertedFromLead?: string | null;
+  owner: OwnerRef | string;
+  activityLog: ActivityEntry[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  // Computed server-side by summing the customer's projects.
+  totalProjectValue?: number;
+};
+
+export type CustomerRef = {
+  _id: string;
+  name: string;
+  owner?: OwnerRef | string;
+};
+
+export type ProjectClient = {
+  _id: string;
+  customer: CustomerRef | string;
+  type: ProjectType;
+  material?: ProjectMaterial | null;
+  amount: number;
+  status: ProjectStatus;
+  /** Set only while status is "Completed". */
+  completedDate?: string | null;
+  projectDate: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ServiceRequestClient = {
+  _id: string;
+  customer: CustomerRef | string;
+  type: ServiceRequestType;
+  status: ServiceRequestStatus;
+  requestDate: string;
+  completedDate?: string | null;
+  notes?: string;
+  assignedTo?: OwnerRef | string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};

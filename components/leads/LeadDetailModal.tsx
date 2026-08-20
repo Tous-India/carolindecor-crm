@@ -1,0 +1,344 @@
+"use client";
+
+import { InterestedInTags } from "@/components/InterestedInPicker";
+import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { motion, AnimatePresence } from "framer-motion";
+import { X } from "lucide-react";
+import { StageBadge } from "@/components/leads/StageBadge";
+import { ActivityTimeline } from "@/components/ActivityTimeline";
+import { CallLogModal, type CallLogTarget } from "@/components/CallLogModal";
+import { RecordActionBar } from "@/components/RecordActionBar";
+import { AddLeadModal } from "@/components/leads/AddLeadModal";
+import { toggleHot } from "@/components/leads/HotToggle";
+import { buildLeadActions } from "@/lib/recordActions";
+import { usePermissions } from "@/components/permissions/PermissionsProvider";
+import { useConfirm } from "@/components/ConfirmDialog";
+import type { LeadClient, OwnerRef } from "@/lib/types";
+import { formatDate } from "@/lib/formatDate";
+import { MODAL_PANEL } from "@/lib/modalCard";
+
+function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <p className="text-xs text-ink-secondary">{label}</p>
+      <p className={`text-ink ${mono ? "font-mono" : ""}`}>{value}</p>
+    </div>
+  );
+}
+
+export function LeadDetailModal({
+  leadId,
+  onOpenChange,
+  onChanged,
+  onDeleted,
+  onViewCustomer,
+}: {
+  leadId: string | null;
+  onOpenChange: (open: boolean) => void;
+  /** The record changed — the list behind this modal should refetch. */
+  onChanged?: () => void;
+  /** Deleted; the modal has already closed itself. */
+  onDeleted?: (leadId: string) => void;
+  /** Opens the customer this lead was converted into. */
+  onViewCustomer?: (customerId: string) => void;
+}) {
+  const { can } = usePermissions();
+  const confirm = useConfirm();
+  const [lead, setLead] = useState<LeadClient | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [note, setNote] = useState("");
+  // Rendered inside this modal rather than lifted to the page: portalling it
+  // from here puts it after the detail dialog in the DOM, so it paints above
+  // instead of behind — both sit on the same z tier.
+  const [callTarget, setCallTarget] = useState<CallLogTarget | null>(null);
+  const [submittingNote, setSubmittingNote] = useState(false);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!leadId) {
+      setLead(null);
+      return;
+    }
+    setLoading(true);
+    fetch(`/api/leads/${leadId}`)
+      .then((res) => res.json())
+      .then((data) => setLead(data.lead ?? null))
+      .finally(() => setLoading(false));
+  }, [leadId]);
+
+  /**
+   * Convert, in place.
+   *
+   * The table row's version opens the new customer instead; here the point
+   * is to stay on the record and see it flip to its linked-customer state,
+   * so this refetches rather than navigating away. The 409 path matters:
+   * a lead converted in another tab should land on the same result, not an
+   * error.
+   */
+  async function handleConvert() {
+    if (!lead) return;
+    const ok = await confirm({
+      title: `Convert "${lead.name}" to a customer?`,
+      message: "The lead is kept as a historical record and its stage is set to Won.",
+      confirmLabel: "Convert",
+    });
+    if (!ok) return;
+
+    const res = await fetch(`/api/leads/${lead._id}/convert`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && res.status !== 409) return;
+
+    const fresh = await fetch(`/api/leads/${lead._id}`).then((r) => r.json());
+    setLead(fresh.lead ?? lead);
+    onChanged?.();
+    void data;
+  }
+
+  async function handleDelete() {
+    if (!lead) return;
+    const ok = await confirm({
+      title: "Delete this lead?",
+      message: "This can't be undone.",
+      destructive: true,
+    });
+    if (!ok) return;
+
+    const res = await fetch(`/api/leads/${lead._id}`, { method: "DELETE" });
+    if (!res.ok) return;
+
+    const deletedId = lead._id;
+    onOpenChange(false);
+    onDeleted?.(deletedId);
+  }
+
+  /**
+   * One list, rendered twice — as icons beside the close button below md and
+   * as a labelled row under the badge above it. Built here rather than inline
+   * so the two shapes cannot drift apart.
+   */
+  function actionsFor(record: LeadClient) {
+    return buildLeadActions({
+      lead: record,
+      canDelete: can("leads.delete"),
+      onEdit: () => setEditing(true),
+      onDelete: () => void handleDelete(),
+      onLogCall: () =>
+        setCallTarget({
+          kind: "leads",
+          id: record._id,
+          name: record.name,
+          phone: record.phone,
+          nextFollowUpDate: record.nextFollowUpDate,
+        }),
+      onToggleHot: (l) =>
+        void toggleHot(l, (updated) => {
+          setLead((prev) => (prev ? { ...prev, ...updated } : prev));
+          onChanged?.();
+        }),
+      onConvert: () => void handleConvert(),
+      onViewCustomer: (customerId) => {
+        onOpenChange(false);
+        onViewCustomer?.(customerId);
+      },
+    });
+  }
+
+  async function handleAddNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!lead || !note.trim()) return;
+    setSubmittingNote(true);
+
+    const res = await fetch(`/api/leads/${lead._id}/activity`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "note", text: note.trim() }),
+    });
+
+    setSubmittingNote(false);
+
+    if (res.ok) {
+      const data = await res.json();
+      setLead(data.lead);
+      setNote("");
+    }
+  }
+
+  const open = !!leadId;
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <AnimatePresence>
+        {open && (
+          <Dialog.Portal forceMount>
+            <Dialog.Overlay asChild forceMount>
+              <motion.div
+                className="fixed inset-0 z-[var(--z-modal-backdrop)] bg-ink/30 backdrop-blur-sm"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+              />
+            </Dialog.Overlay>
+            <Dialog.Content asChild forceMount>
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.15 }}
+                className={`${MODAL_PANEL} md:w-[92vw] md:max-w-[640px] md:max-h-[85vh]`}
+              >
+                {loading || !lead ? (
+                  <div className="p-6">
+                    <Dialog.Title className="sr-only">Lead details</Dialog.Title>
+                    <p className="text-sm text-ink-secondary">Loading...</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex shrink-0 items-start justify-between gap-2 px-6 pt-6">
+                      <div className="min-w-0">
+                        {/* Truncates: the action cluster on the right leaves
+                            roughly 135px here at 390px, and a wrapped name
+                            pushes the whole header onto two lines. */}
+                        <Dialog.Title className="truncate font-heading text-lg font-semibold text-ink">
+                          {lead.name}
+                        </Dialog.Title>
+                        <div className="mt-1.5">
+                          <StageBadge stage={lead.stage} />
+                        </div>
+                      </div>
+                      {/* Actions share the name's row at every width: icons
+                          below md, labelled from md up.
+
+                          Only Edit and Log call keep a label here. All five
+                          measure about 530px inside a 640px dialog, which
+                          would leave the name roughly 60px — the rest fold
+                          into "More". */}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <div className="md:hidden">
+                          <RecordActionBar
+                            variant="icons"
+                            label={lead.name}
+                            actions={actionsFor(lead)}
+                          />
+                        </div>
+                        <div className="hidden md:block">
+                          <RecordActionBar
+                            variant="labels"
+                            labelledKeys={["edit", "call"]}
+                            label={lead.name}
+                            actions={actionsFor(lead)}
+                          />
+                        </div>
+                        <span aria-hidden className="mx-0.5 h-5 w-px bg-ink/10" />
+                        <Dialog.Close asChild>
+                          <button
+                            aria-label="Close"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-brand text-ink-secondary hover:bg-sidebar hover:text-ink"
+                          >
+                            <X size={18} />
+                          </button>
+                        </Dialog.Close>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                        <Field label="Phone" value={lead.phone} mono />
+                        <Field label="Email" value={lead.email || "-"} />
+                        <Field label="Source" value={lead.source} />
+                        <Field label="Client Type" value={lead.clientType ?? "-"} />
+                        <Field
+                          label="Estimated Budget (₹)"
+                          value={
+                            lead.estimatedBudget
+                              ? `₹${lead.estimatedBudget.toLocaleString("en-IN")}`
+                              : "-"
+                          }
+                          mono
+                        />
+                        <Field
+                          label="Next Follow-up"
+                          value={
+                            lead.nextFollowUpDate
+                              ? formatDate(lead.nextFollowUpDate)
+                              : "-"
+                          }
+                          mono
+                        />
+                        <Field label="Owner" value={(lead.owner as OwnerRef)?.name ?? "-"} />
+                        <Field
+                          label="Created"
+                          value={formatDate(lead.createdAt)}
+                          mono
+                        />
+                      </div>
+
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
+                          Interested In
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <InterestedInTags values={lead.interestedIn ?? []} />
+                        </div>
+                      </div>
+
+
+                      <ActivityTimeline
+                        entries={lead.activityLog}
+                        note={note}
+                        onNoteChange={setNote}
+                        onSubmitNote={handleAddNote}
+                        submittingNote={submittingNote}
+                        onLogCall={() =>
+                          setCallTarget({
+                            kind: "leads",
+                            id: lead._id,
+                            name: lead.name,
+                            phone: lead.phone,
+                            nextFollowUpDate: lead.nextFollowUpDate,
+                          })
+                        }
+                        inputClass="rounded-brand border border-ink/10 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  </>
+                )}
+              </motion.div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        )}
+      </AnimatePresence>
+
+      {/* Edit reuses the same modal the table row opens. Saving merges the
+          result here rather than closing, so you stay on the record. */}
+      {lead && (
+        <AddLeadModal
+          lead={lead}
+          open={editing}
+          onOpenChange={setEditing}
+          onSaved={(updated) => {
+            setLead((prev) => (prev ? { ...prev, ...updated } : updated));
+            setEditing(false);
+            onChanged?.();
+          }}
+        />
+      )}
+
+      {/* Portalled from inside this modal so it lands after the detail
+          dialog in the DOM and paints above it — both use --z-modal. */}
+      <CallLogModal
+        target={callTarget}
+        onOpenChange={(next) => {
+          if (!next) setCallTarget(null);
+        }}
+        onLogged={(updated) => {
+          // Merge rather than refetch: the response carries the record with
+          // its new activity entry already appended.
+          setLead((l) => (l ? { ...l, ...(updated as Partial<typeof l>) } : l));
+          setCallTarget(null);
+        }}
+      />
+    </Dialog.Root>
+  );
+}

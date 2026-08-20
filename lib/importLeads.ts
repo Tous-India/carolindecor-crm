@@ -1,0 +1,175 @@
+import "server-only";
+import { clean, listOptions, pick, toISO, type RowError } from "@/lib/spreadsheet";
+import {
+  CLIENT_TYPES,
+  INTERESTED_IN_OPTIONS,
+  SOURCES,
+  STAGES,
+} from "@/lib/constants";
+
+/**
+ * Parsing and validation for the lead importer.
+ *
+ * Parsing happens server-side for both formats: .xlsx is a zip that a browser
+ * can't read without shipping the whole SheetJS bundle to the client, and
+ * doing it here keeps one implementation for both.
+ *
+ * Nothing here writes. It produces a plan the user confirms — an import that
+ * half-happens because row 40 was malformed is far worse than one that
+ * refuses to start.
+ */
+
+// Re-exported so the routes and the dialog keep one import path each.
+export { MAX_IMPORT_ROWS, MAX_IMPORT_BYTES, parseWorkbook } from "@/lib/spreadsheet";
+export type { RowError } from "@/lib/spreadsheet";
+
+/** Column headers, matching the export exactly so a round-trip works. */
+export const IMPORT_HEADERS = [
+  "Name",
+  "Phone",
+  "Email",
+  "Client Type",
+  "Stage",
+  "Source",
+  "Interested In",
+  "Owner",
+  "Estimated Budget",
+  "Next Follow-up",
+  "Hot",
+] as const;
+
+export type ParsedRow = {
+  /** 1-based row number as the user sees it in their spreadsheet. */
+  row: number;
+  name: string;
+  phone: string;
+  email?: string;
+  clientType?: string;
+  stage?: string;
+  source: string;
+  interestedIn: string[];
+  ownerEmail?: string;
+  estimatedBudget?: number;
+  nextFollowUpDate?: string;
+  isHot: boolean;
+};
+
+
+export function validateRows(raw: Record<string, unknown>[]): {
+  valid: ParsedRow[];
+  errors: RowError[];
+} {
+  const valid: ParsedRow[] = [];
+  const errors: RowError[] = [];
+
+  raw.forEach((r, i) => {
+    // +2: one for the header row, one because spreadsheets are 1-based.
+    const row = i + 2;
+    const name = clean(pick(r, "Name"));
+    const phone = clean(pick(r, "Phone"));
+
+    if (!name) return errors.push({ row, message: "Name is required." });
+    if (!phone) return errors.push({ row, message: "Phone is required." });
+
+    const clientTypeRaw = clean(pick(r, "Client Type"));
+    if (clientTypeRaw && !(CLIENT_TYPES as readonly string[]).includes(clientTypeRaw)) {
+      return errors.push({
+        row,
+        message: `Client Type "${clientTypeRaw}" is not valid — expected one of ${listOptions(CLIENT_TYPES)}.`,
+      });
+    }
+
+    const sourceRaw = clean(pick(r, "Source"));
+    if (!sourceRaw) return errors.push({ row, message: "Source is required." });
+    if (!(SOURCES as readonly string[]).includes(sourceRaw)) {
+      return errors.push({
+        row,
+        message: `Source "${sourceRaw}" is not valid — expected one of ${listOptions(SOURCES)}.`,
+      });
+    }
+
+    const stageRaw = clean(pick(r, "Stage"));
+    if (stageRaw && !(STAGES as readonly string[]).includes(stageRaw)) {
+      return errors.push({
+        row,
+        message: `Stage "${stageRaw}" is not valid — expected one of ${listOptions(STAGES)}.`,
+      });
+    }
+
+    const interestedRaw = clean(pick(r, "Interested In"));
+    const interestedIn = interestedRaw
+      ? interestedRaw.split(";").map((s) => s.trim()).filter(Boolean)
+      : [];
+    const badInterest = interestedIn.find(
+      (v) => !(INTERESTED_IN_OPTIONS as readonly string[]).includes(v)
+    );
+    if (badInterest) {
+      return errors.push({
+        row,
+        message: `Interested In "${badInterest}" is not valid — expected one of ${listOptions(INTERESTED_IN_OPTIONS)} (separate multiple with ";").`,
+      });
+    }
+
+    const potRaw = clean(pick(r, "Estimated Budget"));
+    let estimatedBudget: number | undefined;
+    if (potRaw) {
+      // Tolerate what a human might type even though the export never emits
+      // it — a rejected row over a stray comma helps nobody.
+      const n = Number(potRaw.replace(/[₹,\s]/g, ""));
+      if (!Number.isFinite(n)) {
+        return errors.push({
+          row,
+          message: `Estimated Budget "${potRaw}" is not a number.`,
+        });
+      }
+      estimatedBudget = Math.round(n);
+    }
+
+    const followRaw = pick(r, "Next Follow-up");
+    let nextFollowUpDate: string | undefined;
+    if (clean(followRaw)) {
+      const iso = toISO(followRaw);
+      if (!iso) {
+        return errors.push({
+          row,
+          message: `Next Follow-up "${clean(followRaw)}" is not a valid date — use YYYY-MM-DD or DD/MM/YYYY.`,
+        });
+      }
+      nextFollowUpDate = iso;
+    }
+
+    const hotRaw = clean(pick(r, "Hot")).toLowerCase();
+
+    valid.push({
+      row,
+      name,
+      phone,
+      email: clean(pick(r, "Email")) || undefined,
+      clientType: clientTypeRaw || undefined,
+      stage: stageRaw || undefined,
+      source: sourceRaw,
+      interestedIn,
+      ownerEmail: clean(pick(r, "Owner")) || undefined,
+      estimatedBudget,
+      nextFollowUpDate,
+      isHot: ["yes", "true", "1", "y"].includes(hotRaw),
+    });
+  });
+
+  return { valid, errors };
+}
+
+/** One example row, so the template shows the expected shape of each column. */
+export const TEMPLATE_EXAMPLE: Record<string, string> = {
+  Name: "Rahul Sharma",
+  Phone: "9876543210",
+  Email: "rahul@example.com",
+  "Client Type": "Homeowner",
+  Stage: "New",
+  Source: "Referral",
+  "Interested In": "L-Shaped Kitchen; Sliding Door Wardrobe",
+  Owner: "priya.nair@carolindecor.com",
+  "Estimated Budget": "350000",
+  "Next Follow-up": "2026-09-15",
+  Hot: "No",
+};

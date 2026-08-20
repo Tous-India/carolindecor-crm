@@ -1,0 +1,147 @@
+import {
+  ExternalLink,
+  Eye,
+  Flame,
+  Pencil,
+  Phone,
+  Trash2,
+  UserCheck,
+} from "lucide-react";
+import type { RowAction } from "@/components/RowActionsMenu";
+import type { CustomerClient, LeadClient } from "@/lib/types";
+
+/**
+ * The action list for a lead or a customer, in one place.
+ *
+ * The table row's kebab menu and the detail modal's header offer the same
+ * actions with the same permission rules; built twice they would drift, and
+ * the drift would be silent — a menu missing "Convert" is not an error, just
+ * a worse product.
+ *
+ * The two callers differ only in presentation (a dropdown vs a row of
+ * buttons) and in whether "View" belongs: the modal is already the view.
+ *
+ * Actions the caller hasn't wired up, or the user lacks permission for, are
+ * omitted rather than disabled — a menu of things you can't do is worse than
+ * a short menu.
+ */
+
+export function buildLeadActions({
+  lead,
+  canDelete,
+  onView,
+  onEdit,
+  onDelete,
+  onLogCall,
+  onToggleHot,
+  onConvert,
+  onViewCustomer,
+}: {
+  lead: LeadClient;
+  canDelete: boolean;
+  /** Omitted by the detail modal — you are already looking at the record. */
+  onView?: (leadId: string) => void;
+  onEdit: (lead: LeadClient) => void;
+  onDelete: (lead: LeadClient) => void;
+  onLogCall?: (lead: LeadClient) => void;
+  onToggleHot: (lead: LeadClient) => void;
+  onConvert?: (lead: LeadClient) => void;
+  onViewCustomer?: (customerId: string) => void;
+}): RowAction[] {
+  const items: RowAction[] = [];
+
+  if (onView) {
+    items.push({ key: "view", label: "View", icon: Eye, onSelect: () => onView(lead._id) });
+  }
+
+  items.push(
+    { key: "edit", label: "Edit", icon: Pencil, onSelect: () => onEdit(lead) },
+    {
+      key: "hot",
+      label: lead.isHot ? "Remove hot" : "Mark as hot",
+      icon: Flame,
+      active: lead.isHot,
+      onSelect: () => onToggleHot(lead),
+    }
+  );
+
+  if (onLogCall) {
+    items.push({ key: "call", label: "Log call", icon: Phone, onSelect: () => onLogCall(lead) });
+  }
+
+  if (onConvert) {
+    // An already-converted lead offers the link to its customer instead.
+    items.push(
+      lead.convertedCustomerId
+        ? {
+            key: "linked",
+            label: "View linked customer",
+            icon: ExternalLink,
+            onSelect: () => onViewCustomer?.(lead.convertedCustomerId!),
+          }
+        : {
+            key: "convert",
+            label: "Convert to customer",
+            icon: UserCheck,
+            onSelect: () => onConvert(lead),
+          }
+    );
+  }
+
+  if (canDelete) {
+    items.push({
+      key: "delete",
+      label: "Delete",
+      icon: Trash2,
+      danger: true,
+      onSelect: () => onDelete(lead),
+    });
+  }
+
+  return items;
+}
+
+export function buildCustomerActions({
+  customer,
+  canDelete,
+  onView,
+  onEdit,
+  onDelete,
+  onLogCall,
+}: {
+  customer: CustomerClient;
+  canDelete: boolean;
+  onView?: (customerId: string) => void;
+  onEdit: (customer: CustomerClient) => void;
+  onDelete: (customer: CustomerClient) => void;
+  onLogCall?: (customer: CustomerClient) => void;
+}): RowAction[] {
+  const items: RowAction[] = [];
+
+  if (onView) {
+    items.push({ key: "view", label: "View", icon: Eye, onSelect: () => onView(customer._id) });
+  }
+
+  items.push({ key: "edit", label: "Edit", icon: Pencil, onSelect: () => onEdit(customer) });
+
+  if (onLogCall) {
+    items.push({
+      key: "call",
+      label: "Log call",
+      icon: Phone,
+      onSelect: () => onLogCall(customer),
+    });
+  }
+
+  if (canDelete) {
+    items.push({
+      key: "delete",
+      label: "Delete",
+      icon: Trash2,
+      danger: true,
+      onSelect: () => onDelete(customer),
+    });
+  }
+
+  return items;
+}

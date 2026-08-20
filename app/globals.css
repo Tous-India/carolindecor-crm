@@ -1,0 +1,413 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   PALETTE — Carol InDecor.
+
+   Not invented here. Every value below is lifted from the public site's own
+   stylesheet (carolindecor/css/style.css) so the CRM and the storefront are
+   demonstrably the same brand rather than merely similar: the blue is its
+   --primary, the navy its --navy, the page ground its --bg-light, the muted
+   text its --text-body, and the 7px radius its --radius-*.
+
+   Three colours do the work. Navy carries structure — text, headings,
+   interactive chrome. Blue is reserved for the primary action, so there is
+   normally one of it per screen. Gold is the accent and only appears where it
+   carries meaning: stage progression, the hot flag, chart series.
+
+   Every pair that carries text was checked against WCAG AA before landing and
+   the measured ratio is recorded inline. Nothing here ships under 4.5:1
+   against the surface it sits on.
+--------------------------------------------------------------------------- */
+:root {
+  /* The page is the site's cool off-white and every panel on it is pure
+     white. That one step of separation is what makes a card look like a card
+     — with both at #ffffff the tables, the sidebar and the page all dissolve
+     into one flat sheet. */
+  --background: #f0f5fa;
+  --sidebar: #ffffff;
+  /* Interactive/emphasis. The site's --navy: a colour, but dark enough to
+     behave like the near-black this replaces (14.63:1 on white). */
+  --primary: #1e293b;
+  --ink: #1e293b;
+  /* The site's --text-body. 7.75:1 on white. */
+  --ink-secondary: #46536b;
+
+  /* Semantics.
+
+     --warning is the original amber, kept because it is the hot-lead flame.
+     That flame is a glance-level signal on a dense table and a muted version
+     stopped carrying across the row. It is only ever an icon or a badge
+     fill, never body text, so the AA text threshold does not apply to it.
+
+     --success and --danger are darkened from the originals. Both ARE used as
+     text: the old --danger (#ff6b6b) measured 2.78:1 on white and failed
+     everywhere it appeared — dropdown items, the modal's Delete, the bulk
+     bar. These read the same but are legible (6.63:1 and 6.29:1). */
+  --success: #2f6b4f;
+  --warning: #f5a623;
+  --danger: #a83232;
+
+  /* The gold ramp — the accent budget, and all of it.
+
+     Anchored on the site's --accent-gold (#EDAD23, hue 41deg); the ramp is
+     that same hue at rising strength, so a stage badge's colour means
+     "further along" rather than merely "different". --neutral-pastel stays
+     neutral for the terminal, uninteresting states (Lost, wrong number).
+
+     --brand-gold is the anchor itself, kept as a token for the places that
+     want the site's gold at full strength rather than a tint of it. It is
+     never used as text on white — 1.98:1 — which is what --gold-ink is for. */
+  --brand-gold: #edad23;
+  --gold-05: #fdfaf1;
+  --gold-12: #fbf4e1;
+  --gold-22: #f7ebc8;
+  --gold-34: #f2e0a9;
+  --gold-48: #ebd285;
+  /* Gold dark enough to carry text on white (5.80:1). */
+  --gold-ink: #7a6314;
+
+  /* The stage pastels, unchanged. These are the one place the original
+     palette was doing real work: five hues that let you tell seven stages
+     apart at a glance, on badges small enough that they never dominate a
+     page. Retoning them to a single hue traded that legibility for
+     tidiness, which was a bad deal. */
+  --mint: #d7f5e9;
+  --peach: #ffe3d1;
+  --sky: #dceeff;
+  --blush: #fce1ec;
+  --butter: #fff3d6;
+  --neutral-pastel: #e6e5f0;
+
+  /* ---------------------------------------------------------------------
+     THE PRIMARY GRADIENT — the site's blue, deepening toward its dark stop.
+
+     Both stops ship exactly as the site defines them: --primary (#046BD2)
+     and --primary-dark (#0357A8). Unusually, neither needed adjusting for
+     contrast — they measure 5.20:1 and 7.16:1 against white, so the 14px
+     labels these buttons carry clear AA at both ends with room to spare.
+
+     White is checked along the whole sweep, not just at the ends. Because
+     the ramp runs light-to-dark within one hue, its midpoint is strictly
+     between the two endpoint ratios and therefore never dips below the
+     5.20:1 floor set by the lighter stop.
+
+     The site's --primary-light (#3D8EE8) is deliberately not a stop here: it
+     measures 3.28:1 and would fail under button text.
+  --------------------------------------------------------------------- */
+  --grad-blue: #046bd2;
+  --grad-blue-deep: #0357a8;
+  /* Hover darkens both stops by roughly 8%. A brightness filter would wash
+     the ramp toward grey; re-darkening the stops keeps it a gradient.
+     Measured: 7.16:1 and 8.78:1, so hover never drops below the rest state. */
+  --grad-blue-hover: #0357a8;
+  --grad-blue-deep-hover: #024a91;
+
+  --gradient-primary: linear-gradient(135deg, var(--grad-blue), var(--grad-blue-deep));
+  --gradient-primary-hover: linear-gradient(
+    135deg,
+    var(--grad-blue-hover),
+    var(--grad-blue-deep-hover)
+  );
+
+  /* Disabled is a flat, fully desaturated grey — not the gradient at reduced
+     opacity, which leaves a washed-out colour still reading as actionable. */
+  --grad-disabled: #dbe2ea;
+}
+
+@theme inline {
+  --radius-brand: 7px;
+  --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-primary: var(--primary);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-mint: var(--mint);
+  --color-peach: var(--peach);
+  --color-sky: var(--sky);
+  --color-blush: var(--blush);
+  --color-butter: var(--butter);
+  --color-neutral-pastel: var(--neutral-pastel);
+  --color-gold-05: var(--gold-05);
+  --color-gold-12: var(--gold-12);
+  --color-gold-22: var(--gold-22);
+  --color-gold-34: var(--gold-34);
+  --color-gold-48: var(--gold-48);
+  --color-gold-ink: var(--gold-ink);
+  /* Exposed so focus rings can use the FLAT lighter endpoint as a colour
+     utility (ring-grad-blue). A ring can't take a gradient, and that stop is
+     the one that reads as the brand blue on its own. */
+  --color-grad-blue: var(--grad-blue);
+  --color-grad-blue-deep: var(--grad-blue-deep);
+  --color-brand-gold: var(--brand-gold);
+  --font-sans: var(--font-manrope);
+  --font-heading: var(--font-fraunces);
+  --font-mono: var(--font-plex-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--ink);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+/* ---------------------------------------------------------------------------
+   THE ONE PLACE THE GRADIENT IS APPLIED.
+
+   Every primary action, the active nav pill and the active stage tab
+   reference this class rather than restating the stops, so the ramp is
+   defined once and changing it changes everywhere. (The bulk bar was on it
+   briefly and is back to its gold tint — see BulkActionBar.)
+
+   Deliberately OUTSIDE any @layer. Tailwind's utilities live in
+   `@layer utilities`, and unlayered styles outrank layered ones — so this
+   beats a `bg-primary` or `hover:bg-*` left on the element, and a stray one
+   can't silently flatten the gradient back to near-black.
+
+   Scope note: primary actions only. Secondary and outline buttons, table
+   chrome, stage badges, body text and the gold accents all stay as they
+   were — the gradient earns its weight by being the only thing wearing it.
+--------------------------------------------------------------------------- */
+.gradient-primary {
+  background-image: var(--gradient-primary);
+  /* Painted under the gradient so the shape never flashes transparent while
+     the background image resolves. */
+  background-color: var(--grad-blue);
+  color: #fff;
+  border-color: transparent;
+}
+
+.gradient-primary:hover:not(:disabled):not([aria-disabled="true"]) {
+  background-image: var(--gradient-primary-hover);
+}
+
+/* Flat grey, gradient removed entirely — see --grad-disabled. `opacity` is
+   reset because most of these buttons carried `disabled:opacity-60`, which
+   would otherwise fade the grey and re-introduce the washed-out look. */
+.gradient-primary:disabled,
+.gradient-primary[aria-disabled="true"] {
+  background-image: none;
+  background-color: var(--grad-disabled);
+  color: var(--ink-secondary);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* The flat green endpoint, not the gradient — an outline can't take one. */
+.gradient-primary:focus-visible {
+  outline: 2px solid var(--grad-blue);
+  outline-offset: 2px;
+}
+
+/* iOS Safari zooms the whole page when you focus a form control whose
+   computed font-size is under 16px, and it does not zoom back out. Every
+   control in the app was 14px (text-sm), so every tap on an input zoomed the
+   page.
+
+   The other way to stop it is `maximum-scale=1` / `user-scalable=no` on the
+   viewport, which also disables pinch-zoom entirely — an accessibility
+   regression. Setting the font size is the fix that doesn't take anything
+   away from the user.
+
+   Deliberately global rather than per-component: there are 50+ controls and
+   a new one added later would silently reintroduce the bug. Desktop keeps
+   the smaller size the design uses.
+
+   This rule is intentionally OUTSIDE any @layer. Tailwind's utilities live
+   in `@layer utilities`, and unlayered styles outrank layered ones, so this
+   beats `text-sm` on the element without needing !important. */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Horizontal tab rows: All Leads stages, Follow-up windows, the mobile
+   Settings rail, and the bulk bar's action region.
+
+   The row still scrolls by drag, wheel and touch, but shows no scrollbar —
+   a permanent 8px track under a row of tabs reads as chrome, not affordance.
+   What replaces it is a fade at whichever edge has content beyond it.
+
+   The fades are pure CSS, no scroll listener. Four background layers:
+   two "cover" layers attached `local` (they scroll WITH the content) sit
+   over two "shadow" layers attached `scroll` (fixed to the box). At the
+   start, the left cover sits on the left shadow and hides it; scroll right
+   and the cover travels away, revealing the shadow. The right edge is the
+   mirror image. So each fade appears exactly when there is more to see and
+   disappears at the end of travel, with no JS to keep in sync.
+
+   The cover colour must match whatever the row sits on, or the fade shows
+   as a pale block. Most of these rows sit on --background, so that is the
+   default; the bulk action bar is white and overrides --scroll-surface. */
+.pipeline-scroll {
+  --scroll-surface: var(--background);
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+
+  background-image:
+    linear-gradient(to right, var(--scroll-surface) 60%, transparent),
+    linear-gradient(to left, var(--scroll-surface) 60%, transparent),
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 14%, transparent), transparent),
+    linear-gradient(to left, color-mix(in srgb, var(--ink) 14%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+.pipeline-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tables that genuinely need horizontal scroll. Slim and palette-matched
+   rather than the browser default, matching the sidebar nav treatment.
+   `overflow-x: auto` already means the bar only exists when the content
+   actually overflows — a table that fits renders no track. */
+.table-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 18%, transparent) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+/* Where the two bars meet. Left as the browser default it renders as a pale
+   grey square against the palette. */
+.table-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.table-scroll::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: 999px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+/* Dropdown lists (components/SelectField).
+
+   These used .table-scroll, and the list did scroll — it was capped at
+   min(60vh, 18rem) the whole time. What it did not do was LOOK scrollable:
+   a table's bar can afford to be a 18% whisper because the clipped row at
+   the edge already tells you there is more, whereas a dropdown ends on a
+   clean border and reads as a complete list that happens to stop.
+
+   So this is the same bar, louder, and inset via the transparent-border +
+   content-box trick so the pill floats clear of the panel edge rather than
+   sitting flush against it.
+
+   Deliberately no `scrollbar-gutter: stable`: most dropdowns in this app are
+   short enough not to scroll, and reserving the track on all of them would
+   put a permanent empty strip down the side of every three-item list. */
+.select-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 32%, transparent) transparent;
+}
+
+.select-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.select-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.select-scroll::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ink) 30%, transparent);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+.select-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--ink) 50%, transparent);
+}
+
+/* Sidebar nav scroll region. `overflow-y: auto` already means the bar only
+   appears when the list actually overflows; these rules just make it slim
+   and palette-matched instead of the default browser chrome. The thumb is a
+   primary tint rather than var(--sidebar) — the nav sits ON the sidebar
+   colour, so a sidebar-coloured thumb would be invisible. */
+.nav-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--primary) 30%, transparent) transparent;
+}
+
+.nav-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.nav-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nav-scroll::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--primary) 30%, transparent);
+  border-radius: 999px;
+}
+
+.nav-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+/* ---------------------------------------------------------------------------
+   Z-INDEX SCALE
+
+   One ordered list so new layers slot in deliberately instead of escalating
+   numbers. Gaps are intentional — they leave room to insert a tier without
+   renumbering everything below it. Use as z-[var(--z-name)].
+
+     20  sticky      in-page sticky elements (Settings tab rail, stage tabs)
+     30  sidebar     desktop sidebar, mobile top bar
+     40  popover     notification panel — above all page content and the
+                     sidebar, below the drawer and any modal
+     50  drawer-backdrop
+     55  drawer      mobile nav drawer
+     60  modal-backdrop
+     65  modal       dialogs; must cover the notification panel
+     70  select      dropdown lists that can open INSIDE a modal (the stage
+                     picker in the Edit Lead dialog), so they must clear it
+     80  toast       always the topmost feedback layer
+
+   Anything portalled to <body> escapes ancestor stacking contexts; anything
+   left in place is subject to them, which is why the notification panel is
+   portalled rather than merely given a high number.
+--------------------------------------------------------------------------- */
+:root {
+  --z-sticky: 20;
+  --z-sidebar: 30;
+  --z-popover: 40;
+  --z-drawer-backdrop: 50;
+  --z-drawer: 55;
+  --z-modal-backdrop: 60;
+  --z-modal: 65;
+  --z-select: 70;
+  --z-toast: 80;
+}
+
+/* Background-refresh bar (components/Skeleton.tsx). Travels rather than
+   pulses, so it reads as "working" without competing with the content. */
+@keyframes refresh-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}

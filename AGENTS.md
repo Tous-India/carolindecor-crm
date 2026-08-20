@@ -37,17 +37,24 @@ Two pairs are deliberately kept apart and neither derives from the other:
 
 # Databases
 
-Two databases live in the same Atlas cluster and differ only by the name in the
-connection string's path:
+Carol shares an Atlas cluster with **another project**. The `agxds` database on
+it belongs to AGxDS and is nothing to do with this app — it even has its own
+`projects` collection, so a query aimed at the wrong database would land on
+plausible-looking data rather than erroring. Never write to it.
 
-| Database       | Used by                | Connection string      |
-| -------------- | ---------------------- | ---------------------- |
-| `carolcrm`     | **Production** (Vercel)| Vercel env `MONGODB_URI` — never edit from here |
-| `carolcrm_dev` | Local dev, all scripts and verification runs | `.env.local` |
+| Database       | Used by | Selected by |
+| -------------- | ------- | ----------- |
+| `agxds`        | **Another project — do not touch** | (theirs) |
+| `carolcrm`     | **Production** (Vercel) | Vercel env `MONGODB_URI`, path `/carolcrm` |
+| `carolcrm_dev` | Local dev, all scripts and verification runs | `.env.local`, path `/carolcrm_dev` |
 
-`carolcrm` appears twice in the URI — once as the database path, once inside
-`appName=carolcrm-cluster`. Only the path segment (between the host and `?`)
-selects the database.
+Which database you get is decided **only** by the path segment — the bit
+between the host and the `?`. Everything else in the URI, `appName` included,
+is cosmetic. Treat that one word as the blast radius.
+
+A portable local mongod is also available for offline work (`npm run db:start`,
+then point `MONGODB_URI` at `mongodb://127.0.0.1:27017/carolcrm_dev`). Only run
+one of the two at a time — see rule 1.
 
 ## Two rules for anything that touches a database
 

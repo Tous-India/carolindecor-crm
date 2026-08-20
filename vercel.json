@@ -1,7 +1,6 @@
 {
   "crons": [
     {
-      "comment": "07:00 IST — before the working day, so the bell is already populated when people sign in. Vercel cron times are UTC.",
       "path": "/api/cron/follow-ups-due",
       "schedule": "30 1 * * *"
     }

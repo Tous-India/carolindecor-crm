@@ -74,6 +74,13 @@ Declared in `vercel.json`, authenticated with `CRON_SECRET`:
 | --- | ---- | ---- |
 | `/api/cron/follow-ups-due` | 07:00 IST daily | Notifies owners of follow-ups due today or overdue |
 
+Vercel cron times are **UTC**, so `30 1 * * *` is 07:00 IST — before the
+working day, so the bell is already populated when people sign in. Adjust the
+UTC value, not the local one, if that needs to move.
+
+Note that `vercel.json` takes no comments and rejects unknown keys, so this
+is the only place that reasoning can live.
+
 ## Working on this
 
 Read [AGENTS.md](AGENTS.md) first — it covers the domain vocabulary, the two

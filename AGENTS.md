@@ -37,20 +37,22 @@ Two pairs are deliberately kept apart and neither derives from the other:
 
 # Databases
 
-Carol shares an Atlas cluster with **another project**. The `agxds` database on
-it belongs to AGxDS and is nothing to do with this app — it even has its own
-`projects` collection, so a query aimed at the wrong database would land on
-plausible-looking data rather than erroring. Never write to it.
+Carol has its **own Atlas cluster**, created specifically for it (the host is
+in `.env.local`, never in the repo). Nothing else lives on it. It used to share a cluster with the AGxDS
+project, whose `agxds` database has a `projects` collection of its own — a
+query aimed at the wrong database landed on plausible-looking data instead of
+erroring. That risk is gone, but the lesson it taught is why the table below
+spells out how the database is chosen.
 
 | Database       | Used by | Selected by |
 | -------------- | ------- | ----------- |
-| `agxds`        | **Another project — do not touch** | (theirs) |
 | `carolcrm`     | **Production** (Vercel) | Vercel env `MONGODB_URI`, path `/carolcrm` |
 | `carolcrm_dev` | Local dev, all scripts and verification runs | `.env.local`, path `/carolcrm_dev` |
 
 Which database you get is decided **only** by the path segment — the bit
 between the host and the `?`. Everything else in the URI, `appName` included,
-is cosmetic. Treat that one word as the blast radius.
+is cosmetic. Atlas hands you a string with NO path at all, which silently
+means the `test` database; always add the name yourself.
 
 A portable local mongod is also available for offline work (`npm run db:start`,
 then point `MONGODB_URI` at `mongodb://127.0.0.1:27017/carolcrm_dev`). Only run

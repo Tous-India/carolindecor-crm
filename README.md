@@ -22,30 +22,16 @@ npm run dev
 
 Open http://localhost:3000 and sign in as the seeded admin.
 
-### Local database
+### Environment
 
-MongoDB Server was uninstalled from the dev machine, which left the data on
-disk but nothing to serve it. Instead of reinstalling, a standalone
-`mongod.exe` (v8.2.1 — it must match the version that wrote the data, since
-MongoDB will not open a newer dbPath with an older binary) runs against a copy
-of it:
-
-```bash
-npm run db:start     # leave the window open while you work
-```
-
-| | |
-| --- | --- |
-| binary | `D:All GridIt-Projectscarol-crm-mongodmongod.exe` |
-| data | `D:All GridIt-Projectscarol-crm-mongodata` |
-| backup | `C:Program FilesMongoDBServer8.2data` (original, untouched) |
-
-Nothing is installed and no service is registered, so this does not start on
-boot. If you would rather it did, reinstall MongoDB 8.2 normally and point
-`MONGODB_URI` back at it — the connection string does not change.
-
-**This is development only.** A deployed app cannot reach `127.0.0.1`, so
-production needs a hosted database — see below.
+| Variable | What it is |
+| -------- | ---------- |
+| `MONGODB_URI` | Atlas connection string. The database name is the path segment — use `carolcrm_dev` locally. |
+| `NEXTAUTH_SECRET` | Session signing secret. `openssl rand -base64 32`. |
+| `NEXTAUTH_URL` | `http://localhost:3000` in development. |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Only read by `npm run seed`. |
+| `CRON_SECRET` | Bearer token protecting `/api/cron/*`. |
+| `LEAD_INTAKE_API_KEY` | Shared secret for the website enquiry intake. Unset means the intake refuses every request, by design. |
 
 ### Deploying
 
@@ -63,17 +49,6 @@ set these in the Vercel project:
 
 `ADMIN_EMAIL` / `ADMIN_PASSWORD` are not needed on Vercel — only `npm run seed`
 reads them, and that runs locally against whichever URI you pass it.
-
-### Environment
-
-| Variable | What it is |
-| -------- | ---------- |
-| `MONGODB_URI` | Atlas connection string. The database name is the path segment — use `carolcrm_dev` locally. |
-| `NEXTAUTH_SECRET` | Session signing secret. `openssl rand -base64 32`. |
-| `NEXTAUTH_URL` | `http://localhost:3000` in development. |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Only read by `npm run seed`. |
-| `CRON_SECRET` | Bearer token protecting `/api/cron/*`. |
-| `LEAD_INTAKE_API_KEY` | Shared secret for the website enquiry intake. Unset means the intake refuses every request, by design. |
 
 ## Website enquiries
 

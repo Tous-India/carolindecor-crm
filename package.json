@@ -10,8 +10,7 @@
     "seed": "tsx scripts/seed.ts",
     "seed:permissions": "tsx scripts/seed-permissions.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
-    "sync:dev": "tsx scripts/sync-prod-to-dev.ts",
-    "db:start": "start-mongo.cmd"
+    "sync:dev": "tsx scripts/sync-prod-to-dev.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.23",

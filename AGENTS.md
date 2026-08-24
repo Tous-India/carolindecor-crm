@@ -54,10 +54,6 @@ between the host and the `?`. Everything else in the URI, `appName` included,
 is cosmetic. Atlas hands you a string with NO path at all, which silently
 means the `test` database; always add the name yourself.
 
-A portable local mongod is also available for offline work (`npm run db:start`,
-then point `MONGODB_URI` at `mongodb://127.0.0.1:27017/carolcrm_dev`). Only run
-one of the two at a time — see rule 1.
-
 ## Two rules for anything that touches a database
 
 **1. Announce the target before doing anything.** Every script and verification

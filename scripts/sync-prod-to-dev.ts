@@ -129,6 +129,7 @@ async function main() {
   const source = readOnly((await connectAndAnnounce("sync prod -> dev", {
     uri: sourceUri,
     role: "READ-ONLY source (writes are blocked at the connection)",
+    access: "read",
   })).conn);
 
   const { conn: target } = await connectAndAnnounce("sync prod -> dev", {

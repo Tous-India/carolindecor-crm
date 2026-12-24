@@ -19,5 +19,9 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
+    // Unit tests never touch a database. An address that refuses every
+    // connection means one that tried would fail at once, instead of
+    // reaching whatever .env.local happens to point at.
+    env: { MONGODB_URI: "mongodb://127.0.0.1:1/unit_tests_never_connect" },
   },
 });

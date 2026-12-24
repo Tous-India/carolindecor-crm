@@ -13,10 +13,13 @@ import { connectAndAnnounce, printErrorSafely } from "./announceDb";
  *   npx tsx scripts/restore-check.ts compare --target=<temp db>
  *   npx tsx scripts/restore-check.ts drop    --target=<temp db>            (dry run)
  *   npx tsx scripts/restore-check.ts drop    --target=<temp db> --apply
+ *   npx tsx scripts/restore-check.ts move                                 (read only)
  *
  * compare  Read only. For every collection on either side: document count
  *          and index count. Exit code 1 on any difference.
  * drop     Removes the temporary database. Dry run unless --apply.
+ * move     The one-off live move: compares carolcrm_dev (the URI's database,
+ *          which must be exactly that) with carolcrm. Read only.
  *
  * The temporary database's name must end in "_restoretest_YYYYMMDD", and may
  * never be the source, carolcrm or carolcrm_dev — so neither mode can be
@@ -24,29 +27,29 @@ import { connectAndAnnounce, printErrorSafely } from "./announceDb";
  * documents, no URI.
  */
 
-const TEMP_NAME = /^[a-z0-9_]+_restoretest_\d{8}$/;
-const PROTECTED = new Set(["carolcrm", "carolcrm_dev", "admin", "local", "config"]);
+import { checkTarget, checkSource, IGNORED_COLLECTIONS, type Mode } from "./restoreCheckRules";
 
 async function main() {
-  const [mode] = process.argv.slice(2);
-  const target = process.argv.find((a) => a.startsWith("--target="))?.slice("--target=".length) ?? "";
+  const mode = (process.argv[2] ?? "") as Mode;
+  const targetArg = process.argv.find((a) => a.startsWith("--target="))?.slice("--target=".length) ?? "";
   const apply = process.argv.includes("--apply");
 
-  if (mode !== "compare" && mode !== "drop") {
-    console.error("usage: restore-check.ts compare|drop --target=<name>_restoretest_YYYYMMDD [--apply]");
+  const t = checkTarget(mode, targetArg);
+  if (!t.ok) {
+    console.error(`Refusing: ${t.reason}`);
     process.exit(2);
   }
-  if (!TEMP_NAME.test(target) || PROTECTED.has(target)) {
-    console.error(`Refusing: "${target}" is not a temporary restore database (must end in _restoretest_YYYYMMDD).`);
-    process.exit(2);
-  }
+  const target = t.target;
 
   const { conn, mongoose } = await connectAndAnnounce(
     `restore check: ${mode}${mode === "drop" ? (apply ? " (APPLY)" : " (DRY RUN — nothing dropped)") : " (read only)"}`,
-    { role: `source = database above, temporary copy = ${target}` }
+    // "read": this connection's own database is only ever read. The one
+    // write, drop, is to the temporary copy, guarded by its name above.
+    { role: `source = database above, copy = ${target}`, access: "read" }
   );
-  if (target === conn.name) {
-    console.error("Refusing: the temporary database is the source database.");
+  const s = checkSource(mode, conn.name, target);
+  if (!s.ok) {
+    console.error(`Refusing: ${s.reason}`);
     await mongoose.disconnect();
     process.exit(2);
   }
@@ -72,7 +75,7 @@ async function main() {
   const names = async (db: typeof source) =>
     (await db.listCollections({ type: "collection" }, { nameOnly: true }).toArray())
       .map((c) => c.name)
-      .filter((n) => !n.startsWith("system."));
+      .filter((n) => !n.startsWith("system.") && !IGNORED_COLLECTIONS.has(n));
   const [srcNames, copyNames] = await Promise.all([names(source), names(copy)]);
   const all = [...new Set([...srcNames, ...copyNames])].sort();
 

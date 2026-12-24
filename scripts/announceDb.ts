@@ -28,7 +28,9 @@ export function printErrorSafely(err: unknown) {
  * verification runs wrote to production, and the only thing that would have
  * revealed it was a script saying which database it was on.
  *
- * The banner is deliberately loud when the target looks like production.
+ * It also enforces the database's role marker (lib/dbRole): a write to a
+ * database not marked development is refused unless the command says
+ * --production --confirm-db=<name>.
  */
 export async function connectAndAnnounce(
   label: string,
@@ -40,6 +42,12 @@ export async function connectAndAnnounce(
     uri?: string;
     /** Printed alongside the database, e.g. "read-only source". */
     role?: string;
+    /**
+     * What the script does to this database. Defaults to "write", the
+     * stricter rule. Pass "read" only for a script that never writes here —
+     * see lib/dbRole for what each allows.
+     */
+    access?: "read" | "write";
   } = {}
 ) {
   const mongoose = (await import("mongoose")).default;
@@ -47,10 +55,16 @@ export async function connectAndAnnounce(
   let conn;
   try {
     if (opts.uri) {
-      conn = await mongoose.createConnection(opts.uri).asPromise();
+      conn = await mongoose.createConnection(opts.uri, { autoIndex: false, autoCreate: false }).asPromise();
     } else {
-      const { connectDB } = await import("@/lib/db");
-      await connectDB();
+      // Straight to Mongoose, not lib/db's connectDB: the app's connection
+      // guard is for the Next server; scripts get their own rule below.
+      const target = process.env.MONGODB_URI;
+      if (!target) throw new Error("MONGODB_URI is not set");
+      // Gated: no collections or indexes are created until the role check
+      // below has passed (see lib/db GATED_CONNECT_OPTIONS).
+      const { GATED_CONNECT_OPTIONS } = await import("@/lib/db");
+      await mongoose.connect(target, GATED_CONNECT_OPTIONS);
       conn = mongoose.connection;
     }
   } catch (err) {
@@ -63,16 +77,57 @@ export async function connectAndAnnounce(
 
   const uri = opts.uri ?? process.env.MONGODB_URI ?? "";
   const host = uri.match(/@([^/?]+)/)?.[1]?.split(",")[0] ?? "(unknown host)";
-  const isProduction = !/_dev$|_test$|localhost/i.test(conn.name);
+
+  // The role marker, not the name, decides what may happen here (lib/dbRole).
+  // Read before the script imports any model, so a refused run never gets
+  // as far as Mongoose building indexes.
+  const { META_COLLECTION, MARKER_ID, parseMarker, parseScriptFlags, decideScriptAccess } =
+    await import("@/lib/dbRole");
+  const marker = parseMarker(
+    await conn.db!.collection(META_COLLECTION).findOne({ _id: MARKER_ID } as never)
+  );
+  const access = opts.access ?? "write";
+  const decision = decideScriptAccess({
+    dbName: conn.name,
+    marker,
+    access,
+    flags: parseScriptFlags(process.argv),
+  });
+  // Anything not marked development is treated as production by callers.
+  const isProduction = marker?.role !== "development";
 
   console.log("─".repeat(64));
   console.log(`script    : ${label}`);
   if (opts.role) console.log(`role      : ${opts.role}`);
-  console.log(`database  : ${conn.name}${isProduction ? "   ** LOOKS LIKE PRODUCTION **" : "   (development)"}`);
+  console.log(`database  : ${conn.name}`);
+  console.log(
+    `marker    : ${marker ? marker.role : "NONE"}${marker?.role === "development" ? "" : "   ** TREATED AS LIVE **"}`
+  );
+  console.log(`access    : ${access}`);
   console.log(`host      : ${host}`);
   console.log("─".repeat(64));
 
-  return { conn, mongoose, isProduction };
+  if (!decision.ok) {
+    await conn.close().catch(() => {});
+    if (!opts.uri) await mongoose.disconnect().catch(() => {});
+    throw new Error(`REFUSED: ${decision.reason}`);
+  }
+  if (decision.warning) console.log(`WARNING: ${decision.warning}\n`);
+
+  // Passed: let Mongoose build indexes and collections as usual — except for
+  // reads, which must leave the database exactly as they found it.
+  if (access === "write") {
+    if (opts.uri) {
+      conn.config.autoIndex = true;
+      conn.config.autoCreate = true;
+      await Promise.all(conn.modelNames().map((n) => conn.model(n).createIndexes()));
+    } else {
+      const { enableAutoIndexes } = await import("@/lib/db");
+      await enableAutoIndexes(mongoose);
+    }
+  }
+
+  return { conn, mongoose, isProduction, marker };
 }
 
 /**

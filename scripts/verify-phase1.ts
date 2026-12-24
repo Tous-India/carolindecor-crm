@@ -20,6 +20,13 @@ import { connectAndAnnounce, deleteByIds } from "./announceDb";
  */
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+// Test data is created through this server's API, so it must be a local dev
+// server — whose own database check (lib/db) only allows a database marked
+// development. A deployed URL could be writing anywhere.
+if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) {
+  console.error(`Refusing: BASE_URL must be a local server (http://localhost:<port>), got ${BASE}.`);
+  process.exit(2);
+}
 const RUN = Date.now().toString(36);
 const PASSWORD = `Verify-${RUN}-pw!`;
 

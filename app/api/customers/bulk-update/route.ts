@@ -6,6 +6,7 @@ import { ServiceRequest } from "@/models/ServiceRequest";
 import { getSessionUser, writableCustomerFilter } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { createNotification } from "@/lib/notifications";
+import { recordDeletions } from "@/lib/audit";
 
 type Operation = { type: "owner"; owner: string } | { type: "delete" };
 
@@ -99,6 +100,11 @@ export async function POST(request: NextRequest) {
     );
 
     const deletable = reachable.filter((c) => !blocked.has(String(c._id)));
+    await recordDeletions({
+      kind: "customer",
+      actor: { id: user.id, email: user.email },
+      records: deletable.map((c) => ({ id: c._id, label: c.name, detail: "Bulk delete" })),
+    });
     const res = deletable.length
       ? await Customer.deleteMany({ _id: { $in: deletable.map((c) => c._id) } })
       : { deletedCount: 0 };

@@ -10,6 +10,8 @@ import { CLIENT_TYPES, type ClientType } from "@/lib/constants";
 import type { CustomerClient, OwnerRef, TeamMember } from "@/lib/types";
 import { RequiredMark } from "@/components/RequiredMark";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import { DuplicateWarning } from "@/components/DuplicateWarning";
+import type { DuplicateMatch } from "@/lib/duplicates";
 import { InterestedInPicker } from "@/components/InterestedInPicker";
 
 const EMPTY_FORM = {
@@ -56,12 +58,16 @@ export function AddCustomerModal({
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Matches the server reported for this number. Cleared as soon as the
+  // number changes, so the warning always describes what is in the field.
+  const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
   useEffect(() => {
     if (open) {
       setForm(customer ? formFromCustomer(customer) : EMPTY_FORM);
       setError(null);
+      setDuplicates(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, customer?._id]);
@@ -100,12 +106,17 @@ export function AddCustomerModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await save(false);
+  }
+
+  async function save(allowDuplicate: boolean) {
     setError(null);
     setSubmitting(true);
 
     const payload = {
       ...form,
       owner: isAdmin && form.owner ? form.owner : undefined,
+      allowDuplicate,
     };
 
     const res = await fetch(isEdit ? `/api/customers/${customer!._id}` : "/api/customers", {
@@ -118,9 +129,15 @@ export function AddCustomerModal({
 
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
+      // A known number: show the matches and let the user decide.
+      if (res.status === 409 && Array.isArray(data.duplicates)) {
+        setDuplicates(data.duplicates);
+        return;
+      }
       setError(data.error ?? `Failed to ${isEdit ? "save" : "create"} customer.`);
       return;
     }
+    setDuplicates(null);
 
     const data = await res.json();
 
@@ -198,7 +215,10 @@ export function AddCustomerModal({
                         <input
                           required
                           value={form.phone}
-                          onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                          onChange={(e) => {
+                            setForm((f) => ({ ...f, phone: e.target.value }));
+                            setDuplicates(null);
+                          }}
                           className={inputClass}
                         />
                       </div>
@@ -253,6 +273,13 @@ export function AddCustomerModal({
                       />
                     </div>
 
+                    {duplicates && duplicates.length > 0 && (
+                      <DuplicateWarning
+                        matches={duplicates}
+                        busy={submitting}
+                        onSaveAnyway={() => void save(true)}
+                      />
+                    )}
                     {error && <p className="text-sm text-danger">{error}</p>}
                   </div>
 

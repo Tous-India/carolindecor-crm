@@ -9,6 +9,7 @@ import {
   type SessionUser,
 } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
+import { recordDeletions } from "@/lib/audit";
 
 /**
  * Projects inherit both scope and ownership from their Customer, so the
@@ -21,7 +22,7 @@ async function findScopedProject(id: string, user: SessionUser) {
 
   const customer = await Customer.findOne(
     { _id: project.customer, ...(await customerScopeFilter(user)) },
-    "_id owner"
+    "_id owner name"
   );
   if (!customer) return null;
 
@@ -103,6 +104,18 @@ export async function DELETE(
   const notMine = await requireRecordOwnership(user, found.customer.owner, "customers.edit_any");
   if (notMine) return notMine;
 
+  const p = found.project;
+  await recordDeletions({
+    kind: "project",
+    actor: { id: user.id, email: user.email },
+    records: [
+      {
+        id: p._id,
+        label: `${p.type} for ${found.customer.name ?? "customer"}`,
+        detail: `Amount: ${p.amount}`,
+      },
+    ],
+  });
   await found.project.deleteOne();
 
   return NextResponse.json({ ok: true });

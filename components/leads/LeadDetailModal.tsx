@@ -17,6 +17,9 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import type { LeadClient, OwnerRef } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import { setLeadSpam } from "@/components/leads/spamActions";
+import { DuplicateMatchList } from "@/components/DuplicateWarning";
+import { SPAM_REASON_LABELS } from "@/lib/constants";
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
@@ -54,6 +57,7 @@ export function LeadDetailModal({
   const [callTarget, setCallTarget] = useState<CallLogTarget | null>(null);
   const [submittingNote, setSubmittingNote] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!leadId) {
@@ -61,6 +65,7 @@ export function LeadDetailModal({
       return;
     }
     setLoading(true);
+    setActionError(null);
     fetch(`/api/leads/${leadId}`)
       .then((res) => res.json())
       .then((data) => setLead(data.lead ?? null))
@@ -112,6 +117,28 @@ export function LeadDetailModal({
     onDeleted?.(deletedId);
   }
 
+  async function handleToggleSpam(record: LeadClient) {
+    const toSpam = !record.isSpam;
+    if (toSpam) {
+      const ok = await confirm({
+        title: `Mark "${record.name}" as spam?`,
+        message:
+          "It moves to the Spam view and leaves every list, count and reminder. Nothing is deleted — Not spam puts it back.",
+        confirmLabel: "Mark as spam",
+      });
+      if (!ok) return;
+    }
+    setActionError(null);
+    const result = await setLeadSpam(record, toSpam);
+    if ("error" in result) {
+      setActionError(result.error);
+      return;
+    }
+    // The spam route returns the bare lead; keep the resolved fields.
+    setLead((prev) => (prev ? { ...prev, ...result.lead } : prev));
+    onChanged?.();
+  }
+
   /**
    * One list, rendered twice — as icons beside the close button below md and
    * as a labelled row under the badge above it. Built here rather than inline
@@ -137,6 +164,7 @@ export function LeadDetailModal({
           onChanged?.();
         }),
       onConvert: () => void handleConvert(),
+      onToggleSpam: (l) => void handleToggleSpam(l),
       onViewCustomer: (customerId) => {
         onOpenChange(false);
         onViewCustomer?.(customerId);
@@ -243,6 +271,29 @@ export function LeadDetailModal({
                     </div>
 
                     <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
+                      {actionError && <p className="text-sm text-danger">{actionError}</p>}
+                      {lead.isSpam && (
+                        <div className="rounded-brand border border-danger/25 bg-danger/5 px-3 py-2 text-sm text-ink">
+                          <span className="font-medium text-danger">In the Spam view.</span>{" "}
+                          {(lead.spamReasons ?? []).length > 0 && (
+                            <>
+                              Flagged because:{" "}
+                              {(lead.spamReasons ?? [])
+                                .map((r) => SPAM_REASON_LABELS[r] ?? r)
+                                .join(", ")}
+                              .{" "}
+                            </>
+                          )}
+                          It isn&rsquo;t counted or reminded about until it&rsquo;s marked Not spam.
+                        </div>
+                      )}
+                      {lead.duplicate && (
+                        <div className="rounded-brand border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-ink">
+                          <span className="font-medium">Possible duplicate:</span> this number was
+                          already in the CRM when the enquiry arrived —{" "}
+                          <DuplicateMatchList matches={[lead.duplicate]} inline />.
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                         <Field label="Phone" value={lead.phone} mono />
                         <Field label="Email" value={lead.email || "-"} />

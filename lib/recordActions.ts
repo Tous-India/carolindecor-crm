@@ -4,6 +4,8 @@ import {
   Flame,
   Pencil,
   Phone,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   UserCheck,
 } from "lucide-react";
@@ -36,6 +38,7 @@ export function buildLeadActions({
   onToggleHot,
   onConvert,
   onViewCustomer,
+  onToggleSpam,
 }: {
   lead: LeadClient;
   canDelete: boolean;
@@ -47,6 +50,8 @@ export function buildLeadActions({
   onToggleHot: (lead: LeadClient) => void;
   onConvert?: (lead: LeadClient) => void;
   onViewCustomer?: (customerId: string) => void;
+  /** Omitted for users who can't edit the lead. */
+  onToggleSpam?: (lead: LeadClient) => void;
 }): RowAction[] {
   const items: RowAction[] = [];
 
@@ -69,7 +74,9 @@ export function buildLeadActions({
     items.push({ key: "call", label: "Log call", icon: Phone, onSelect: () => onLogCall(lead) });
   }
 
-  if (onConvert) {
+  // A spam lead can't be converted (the server refuses) — it has to be put
+  // back with "Not spam" first, so Convert isn't offered until then.
+  if (onConvert && !lead.isSpam) {
     // An already-converted lead offers the link to its customer instead.
     items.push(
       lead.convertedCustomerId
@@ -86,6 +93,16 @@ export function buildLeadActions({
             onSelect: () => onConvert(lead),
           }
     );
+  }
+
+  // A converted lead is a customer, not spam, so it's never offered there.
+  if (onToggleSpam && (lead.isSpam || !lead.convertedCustomerId)) {
+    items.push({
+      key: "spam",
+      label: lead.isSpam ? "Not spam" : "Mark as spam",
+      icon: lead.isSpam ? ShieldCheck : ShieldAlert,
+      onSelect: () => onToggleSpam(lead),
+    });
   }
 
   if (canDelete) {

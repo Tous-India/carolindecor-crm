@@ -8,6 +8,9 @@ import { getSessionUser, customerScopeFilter, requireRecordOwnership } from "@/l
 import { createNotification } from "@/lib/notifications";
 import { hasPermission, requirePermission } from "@/lib/permissions.server";
 import { User } from "@/models/User";
+import { findDuplicatesForUser } from "@/lib/duplicates.server";
+import { normalisePhone } from "@/lib/phone";
+import { recordDeletions } from "@/lib/audit";
 
 export async function GET(
   _request: NextRequest,
@@ -53,6 +56,24 @@ export async function PATCH(
   if (notMine) return notMine;
 
   const body = await request.json();
+
+  // Only when the number changes — see the matching block in the lead route.
+  // The lead this customer came from shares its number, so it's excluded.
+  const phoneChanged =
+    "phone" in body &&
+    normalisePhone(body.phone) !== (customer.phoneNormalized ?? normalisePhone(customer.phone));
+  if (phoneChanged && !body.allowDuplicate) {
+    const duplicates = await findDuplicatesForUser(user, body.phone, {
+      customerIds: [customer._id],
+      leadIds: customer.convertedFromLead ? [customer.convertedFromLead] : [],
+    });
+    if (duplicates.length) {
+      return NextResponse.json(
+        { error: "This mobile number is already in the CRM.", duplicates },
+        { status: 409 }
+      );
+    }
+  }
 
   const allowedFields = ["name", "phone", "email", "clientType", "interestedIn"] as const;
 
@@ -127,7 +148,7 @@ export async function DELETE(
   // so a role with delete rights can't reach someone else's customer.
   const existing = await Customer.findOne(
     { _id: id, ...(await customerScopeFilter(user)) },
-    "_id owner"
+    "_id owner name"
   );
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -148,6 +169,11 @@ export async function DELETE(
     );
   }
 
+  await recordDeletions({
+    kind: "customer",
+    actor: { id: user.id, email: user.email },
+    records: [{ id: existing._id, label: existing.name }],
+  });
   await Customer.deleteOne({ _id: id });
 
   return NextResponse.json({ ok: true });

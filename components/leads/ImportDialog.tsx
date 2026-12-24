@@ -5,13 +5,17 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Download, Upload, X } from "lucide-react";
 import { validateImportFile } from "@/lib/fileLimits";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import type { DuplicateMatch } from "@/lib/duplicates";
+import { DuplicateMatchList } from "@/components/DuplicateWarning";
 
 type RowError = { row: number; message: string };
+type DuplicateDetail = { inFile: boolean; matches: DuplicateMatch[] };
 type Preview = {
   totalRows: number;
   validCount: number;
   errors: RowError[];
   duplicateRows: number[];
+  duplicateDetails?: Record<number, DuplicateDetail>;
   unmatchedOwners: string[];
   rows: Record<string, unknown>[];
 };
@@ -246,9 +250,9 @@ export function ImportDialog({
                       <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" />
                       <span>
                         {preview.duplicateRows.length} row
-                        {preview.duplicateRows.length === 1 ? "" : "s"} have a phone number that
-                        already exists. They will be imported as new leads unless you deselect
-                        them.
+                        {preview.duplicateRows.length === 1 ? "" : "s"} have a mobile number that
+                        is already in the CRM or repeats an earlier row. They will be imported as
+                        new {noun} unless you deselect them.
                       </span>
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -274,6 +278,23 @@ export function ImportDialog({
                         </label>
                       ))}
                     </div>
+                    {preview.duplicateDetails && (
+                      <ul className="mt-2 space-y-1.5">
+                        {preview.duplicateRows.map((r) => {
+                          const detail = preview.duplicateDetails?.[r];
+                          if (!detail) return null;
+                          return (
+                            <li key={r} className="text-[11px] text-ink-secondary">
+                              <span className="font-medium text-ink">Row {r}:</span>{" "}
+                              {detail.inFile && <span>repeats an earlier row in this file. </span>}
+                              {detail.matches.length > 0 && (
+                                <DuplicateMatchList matches={detail.matches} inline />
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </div>
                 )}
 

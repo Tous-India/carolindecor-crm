@@ -14,6 +14,8 @@ import { startOfToday } from "@/lib/followupDates";
 import { FILTERABLE_STAGES } from "@/lib/constants";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { hasPermission } from "@/lib/permissions.server";
+import { loadLeadMetrics } from "@/lib/leadMetrics.server";
+import { NOT_SPAM } from "@/lib/spamFilter";
 
 const RECENT_ACTIVITY_LIMIT = 10;
 const FOLLOWUPS_LIMIT = 10;
@@ -49,29 +51,21 @@ export async function GET() {
   // reach — so the count is gated on the permission rather than the filter.
   const canSeeUnassigned = await hasPermission(user, "leads.view_all");
 
-/**
-   * Two kinds of lead metric, split by whether they mirror a list.
+  /**
+   * Lead counts come from lib/leadMetrics — the same function Reports uses,
+   * so the two pages can't disagree:
    *
-   * Converted leads are hidden from All Leads and Follow-ups now — the test
-   * being the customer link, not the stage. So anything the user could read
-   * off one of those pages has to agree with it, or the card says 50 and the
-   * list shows 45 with nothing to explain the gap:
+   *  - All Leads: every non-spam lead in scope, converted ones included.
+   *  - Open Leads: not Won, not Lost, not converted, not spam.
+   *  - Hot Leads: hot AND open. A hot flag on a closed lead is history.
+   *  - Leads This Month: acquisition, so converted leads count.
+   *  - Leads by Stage: a converted lead counts as Won, so the bars add up to
+   *    All Leads exactly.
    *
-   *  - Total Leads, Hot Leads, Leads by Stage, Follow-ups Due Today (and the
-   *    due list beneath it) use activeLeadFilter, which excludes converted.
-   *
-   * The rest measure acquisition, not the working list, and a lead that
-   * converted was still acquired — excluding it would make the number shrink
-   * as leads succeed, which is exactly backwards:
-   *
-   *  - Leads This Month and Leads by Source keep counting every lead. For
-   *    source in particular the converted ones are the most informative:
-   *    they are the channel's successes.
-   *
-   * Won and Lost stay counted throughout. Won is a label; it is conversion,
-   * not the stage, that removes a lead from the working list.
+   * Follow-ups Due keeps matching the Follow-ups page (activeLeadFilter):
+   * converted and spam leads are out, every stage is in.
    */
-  const activeLeadFilter = await excludeConverted(leadFilter);
+  const activeLeadFilter = { ...(await excludeConverted(leadFilter)), ...NOT_SPAM };
   // Projects/ServiceRequests inherit ownership from their Customer.
   const relatedFilter = await ownedCustomerFilter(user);
 
@@ -81,15 +75,11 @@ export async function GET() {
   const projectsSince = months[0].start;
 
   const [
-    totalLeads,
-    hotLeads,
-    leadsThisMonth,
+    leadMetrics,
     totalCustomers,
     projectValueAgg,
     followUpsDueCount,
     openServiceRequests,
-    stageAgg,
-    sourceAgg,
     projectsByMonthAgg,
     followUpsDue,
     leadActivity,
@@ -97,10 +87,7 @@ export async function GET() {
     unassignedLeads,
     unassignedCustomers,
   ] = await Promise.all([
-    Lead.countDocuments(activeLeadFilter),
-    // Hot follows Total Leads.
-    Lead.countDocuments({ ...activeLeadFilter, isHot: true }),
-    Lead.countDocuments({ ...leadFilter, createdAt: { $gte: monthStart } }),
+    loadLeadMetrics(leadFilter, { since: monthStart }),
     Customer.countDocuments(custFilter),
 
     Project.aggregate([
@@ -117,17 +104,6 @@ export async function GET() {
       ...relatedFilter,
       status: { $in: ["Open", "In Progress"] },
     }),
-
-    Lead.aggregate([
-      { $match: activeLeadFilter },
-      { $group: { _id: "$stage", count: { $sum: 1 } } },
-    ]),
-
-    Lead.aggregate([
-      { $match: leadFilter },
-      { $group: { _id: "$source", count: { $sum: 1 } } },
-      { $sort: { count: -1 } },
-    ]),
 
     Project.aggregate([
       { $match: { ...relatedFilter, projectDate: { $gte: projectsSince } } },
@@ -153,7 +129,7 @@ export async function GET() {
     // Unwind activity logs so the DB does the sorting/limiting rather than
     // pulling every lead and its full history into memory.
     Lead.aggregate([
-      { $match: leadFilter },
+      { $match: { ...leadFilter, ...NOT_SPAM } },
       { $unwind: "$activityLog" },
       { $sort: { "activityLog.date": -1 } },
       { $limit: RECENT_ACTIVITY_LIMIT },
@@ -194,7 +170,8 @@ export async function GET() {
     // matches no user — so scoping would always return 0. The response
     // withholds these from callers lacking view_all instead, which is the
     // only audience that can act on them anyway.
-    Lead.countDocuments({ ...(await excludeConverted({})), owner: null }),
+    // Spam arrives unassigned too, and is not a lead anyone owes a call.
+    Lead.countDocuments({ ...(await excludeConverted({})), ...NOT_SPAM, owner: null }),
     Customer.countDocuments({ owner: null }),
   ]);
 
@@ -214,7 +191,6 @@ export async function GET() {
     : [];
   const actorNames = new Map(actors.map((u) => [String(u._id), u.name]));
 
-  const stageCounts = new Map(stageAgg.map((s) => [s._id as string, s.count as number]));
   const monthTotals = new Map(
     projectsByMonthAgg.map((m) => [
       `${m._id.y}-${String(m._id.m).padStart(2, "0")}`,
@@ -224,9 +200,12 @@ export async function GET() {
 
   return NextResponse.json({
     metrics: {
-      totalLeads,
-      hotLeads,
-      leadsThisMonth,
+      allLeads: leadMetrics.all,
+      openLeads: leadMetrics.open,
+      wonLeads: leadMetrics.won,
+      conversionRate: leadMetrics.conversionRate,
+      hotLeads: leadMetrics.hotOpen,
+      leadsThisMonth: leadMetrics.createdSince,
       totalCustomers,
       totalProjectValue: projectValueAgg[0]?.total ?? 0,
       followUpsDueToday: followUpsDueCount,
@@ -237,17 +216,15 @@ export async function GET() {
       unassignedLeads: canSeeUnassigned ? unassignedLeads : null,
       unassignedCustomers: canSeeUnassigned ? unassignedCustomers : null,
     },
-    // Always emit every stage so the chart axis is stable even at zero.
-    // FILTERABLE_STAGES is now every stage, so Won and Lost get bars too —
-    // they're counted in the aggregate above, so omitting them would make the
-    // bars disagree with Total Leads.
+    // Every stage, always, so the chart axis is stable even at zero. A
+    // converted lead is counted under Won, so the bars sum to All Leads.
     leadsByStage: FILTERABLE_STAGES.map((stage) => ({
       stage,
-      count: stageCounts.get(stage) ?? 0,
+      count: leadMetrics.byStage[stage] ?? 0,
     })),
-    leadsBySource: sourceAgg
-      .filter((s) => s._id)
-      .map((s) => ({ source: s._id as string, count: s.count as number })),
+    leadsBySource: Object.entries(leadMetrics.bySource)
+      .map(([source, count]) => ({ source, count }))
+      .sort((a, b) => b.count - a.count),
     projectsByMonth: months.map((m) => ({
       month: m.label,
       total: monthTotals.get(m.key) ?? 0,

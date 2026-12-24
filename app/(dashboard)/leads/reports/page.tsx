@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useCachedResource } from "@/lib/useCachedResource";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import {
@@ -13,10 +12,16 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts";
-import { STAGES, SOURCES, STAGE_HEX } from "@/lib/constants";
+import { STAGE_HEX, type Stage } from "@/lib/constants";
 import { EmptyState } from "@/components/EmptyState";
 import { Card } from "@/components/Card";
-import type { LeadClient, OwnerRef } from "@/lib/types";
+
+type ReportData = {
+  totals: { all: number; open: number; won: number; lost: number; conversionRate: number };
+  byStage: { stage: Stage; count: number }[];
+  bySource: { source: string; count: number }[];
+  byOwner: { owner: string; count: number; won: number }[];
+};
 
 function StatCard({
   label,
@@ -25,7 +30,7 @@ function StatCard({
 }: {
   label: string;
   value: string;
-  pastel: "mint" | "sky" | "butter";
+  pastel: "mint" | "sky" | "butter" | "peach" | "blush";
 }) {
   return (
     <Card pastel={pastel}>
@@ -35,70 +40,52 @@ function StatCard({
   );
 }
 
-const EMPTY_LEADS: LeadClient[] = [];
-
+/**
+ * Lead reports.
+ *
+ * The figures are counted on the server by the same function as the
+ * Dashboard (lib/leadMetrics), so the two always agree. This page used to
+ * reuse the All Leads list, which hides Won and converted leads by design —
+ * so it showed fewer leads than the Dashboard and could never show a win.
+ */
 export default function ReportsPage() {
-  // Shares the "leads:" cache key with All Leads (same unfiltered request),
-  // so arriving here right after that page renders from what it fetched.
-  const {
-    data: leads,
-    isRefreshing,
-    showSkeleton,
-  } = useCachedResource<LeadClient[]>(
-    "leads:",
+  const { data, isRefreshing, showSkeleton, hasLoaded } = useCachedResource<ReportData | null>(
+    "reports:leads",
     (signal) =>
-      fetch("/api/leads", { signal })
+      fetch("/api/reports/leads", { signal })
         .then((res) => res.json())
-        .then((data) => data.leads ?? []),
-    EMPTY_LEADS
+        .then((d) => (d.error ? null : d)),
+    null
   );
-
-  const byStage = useMemo(
-    () => STAGES.map((stage) => ({ stage, count: leads.filter((l) => l.stage === stage).length })),
-    [leads]
-  );
-
-  const bySource = useMemo(
-    () =>
-      SOURCES.map((source) => ({
-        source,
-        count: leads.filter((l) => l.source === source).length,
-      })).filter((d) => d.count > 0),
-    [leads]
-  );
-
-  const byOwner = useMemo(() => {
-    const counts = new Map<string, number>();
-    leads.forEach((l) => {
-      const name = (l.owner as OwnerRef)?.name ?? "Unknown";
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    });
-    return Array.from(counts.entries()).map(([owner, count]) => ({ owner, count }));
-  }, [leads]);
-
-  const conversionRate = useMemo(() => {
-    if (leads.length === 0) return "0%";
-    const converted = leads.filter((l) => l.stage === "Won").length;
-    return `${((converted / leads.length) * 100).toFixed(1)}%`;
-  }, [leads]);
 
   if (showSkeleton) return <TableSkeleton rows={6} columns={4} />;
-  if (leads.length === 0) {
+  if (!data) {
+    return hasLoaded ? (
+      <p className="text-sm text-ink-secondary">Could not load reports.</p>
+    ) : (
+      <TableSkeleton rows={6} columns={4} />
+    );
+  }
+  const { totals, byStage, bySource, byOwner } = data;
+  if (totals.all === 0) {
     return <EmptyState title="No data yet" description="Add leads to see reports here." />;
   }
 
   return (
     <div className="space-y-6">
       <RefreshBar active={isRefreshing && !showSkeleton} />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Total Leads" value={String(leads.length)} pastel="sky" />
-        <StatCard
-          label="Won"
-          value={String(leads.filter((l) => l.stage === "Won").length)}
-          pastel="mint"
-        />
-        <StatCard label="Conversion Rate" value={conversionRate} pastel="butter" />
+      <h1 className="font-heading text-xl font-semibold text-ink">Reports</h1>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <StatCard label="All Leads" value={String(totals.all)} pastel="sky" />
+        <StatCard label="Open" value={String(totals.open)} pastel="butter" />
+        <StatCard label="Won" value={String(totals.won)} pastel="mint" />
+        <StatCard label="Lost" value={String(totals.lost)} pastel="blush" />
+        <StatCard label="Conversion" value={`${totals.conversionRate.toFixed(1)}%`} pastel="peach" />
       </div>
+      <p className="text-xs text-ink-secondary">
+        Won includes every lead converted to a customer. Conversion is Won divided by all leads.
+        Spam is not counted.
+      </p>
 
       <div className="rounded-brand border border-ink/5 bg-white p-4 shadow-sm">
         <h2 className="mb-4 font-heading text-sm font-semibold text-ink">Leads by Stage</h2>
@@ -139,7 +126,8 @@ export default function ReportsPage() {
               <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
               <YAxis type="category" dataKey="owner" tick={{ fontSize: 12 }} width={100} />
               <Tooltip />
-              <Bar dataKey="count" fill="#EBD285" radius={[0, 4, 4, 0]} />
+              <Bar dataKey="count" name="Leads" fill="#EBD285" radius={[0, 4, 4, 0]} />
+              <Bar dataKey="won" name="Won" fill="#2F6B4F" radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

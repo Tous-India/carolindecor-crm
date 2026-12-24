@@ -12,7 +12,9 @@ import type {
   ServiceRequestType,
   ServiceRequestStatus,
   Role,
+  SpamReason,
 } from "@/lib/constants";
+import type { DuplicateMatch } from "@/lib/duplicates";
 
 export type OwnerRef = {
   _id: string;
@@ -52,6 +54,15 @@ export type LeadClient = {
   // Set server-side on list responses: the Customer this lead was converted
   // into, or null. Used to guard against double-conversion in the UI.
   convertedCustomerId?: string | null;
+  /** In the Spam view — see lib/spamFilter. */
+  isSpam?: boolean;
+  spamReasons?: SpamReason[];
+  /** Set by the website intake when the number was already known. */
+  duplicateOf?: { kind: "lead" | "customer"; id: string } | null;
+  /** duplicateOf resolved for the viewer — only on the single-lead GET. */
+  duplicate?: DuplicateMatch | null;
+  lostAt?: string | null;
+  wonAt?: string | null;
 };
 
 export type TeamMember = {

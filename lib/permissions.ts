@@ -23,6 +23,7 @@ export const PERMISSION_KEYS = [
   "customers.delete",
   "projects.manage",
   "service_requests.manage",
+  "reports.view",
   "team.invite",
   "team.edit_role",
   "team.remove",
@@ -44,6 +45,7 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   "customers.delete": "Delete customers",
   "projects.manage": "Manage projects",
   "service_requests.manage": "Manage service requests",
+  "reports.view": "View reports",
   "team.invite": "Invite team members",
   "team.edit_role": "Change member roles",
   "team.remove": "Remove team members",
@@ -64,6 +66,8 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   "customers.delete": "Permanently delete customers.",
   "projects.manage": "Add, edit, and delete project records.",
   "service_requests.manage": "Create, update, and delete service requests.",
+  "reports.view":
+    "Open Reports. Without leads.view_all, the reports cover only the member's own leads.",
   "team.invite": "Invite new members and view the member list.",
   "team.edit_role": "Change which role a member has.",
   "team.remove": "Remove members from the team.",
@@ -91,6 +95,10 @@ export const PERMISSION_GROUPS: { label: string; keys: PermissionKey[] }[] = [
   {
     label: "Records",
     keys: ["projects.manage", "service_requests.manage"],
+  },
+  {
+    label: "Reports",
+    keys: ["reports.view"],
   },
   {
     label: "Team",

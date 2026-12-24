@@ -5,6 +5,7 @@ import { Notification } from "@/models/Notification";
 import { adminIds, createNotification, createNotifications } from "@/lib/notifications";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { startOfToday } from "@/lib/followupDates";
+import { NOT_SPAM } from "@/lib/spamFilter";
 
 /**
  * Notifies owners about follow-ups that are due.
@@ -62,10 +63,11 @@ export async function GET(request: NextRequest) {
 
   // Won and Lost are excluded, and so is anything already converted. A
   // closed lead's leftover follow-up date is not work anybody still owes;
-  // nagging about it would train people to ignore the bell.
+  // nagging about it would train people to ignore the bell. Spam likewise.
   const filter = await excludeConverted({
     nextFollowUpDate: { $ne: null, $lte: startOfToday() },
     stage: { $nin: ["Won", "Lost"] },
+    ...NOT_SPAM,
   });
 
   const due = await Lead.find(filter, "name phone owner nextFollowUpDate stage").lean();

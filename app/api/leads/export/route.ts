@@ -3,8 +3,8 @@ import type { QueryFilter } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { Lead, type LeadDoc } from "@/models/Lead";
 import { getSessionUser, leadScopeFilter } from "@/lib/session";
-import { hasPermission } from "@/lib/permissions.server";
-import { UNASSIGNED_LABEL, UNASSIGNED_OWNER } from "@/lib/constants";
+import { UNASSIGNED_LABEL } from "@/lib/constants";
+import { buildLeadListFilter } from "@/lib/listFilters";
 import {
   buildCsv,
   buildXlsx,
@@ -14,7 +14,6 @@ import {
   type Column,
 } from "@/lib/exportFile";
 import type { OwnerRef } from "@/lib/types";
-import { excludeConverted } from "@/lib/convertedLeads";
 
 type Row = LeadDoc & { owner?: OwnerRef };
 
@@ -47,6 +46,8 @@ const COLUMNS: Column<Row>[] = [
   { header: "Next Follow-up", type: "date", value: (l) => toISODate(l.nextFollowUpDate) },
   { header: "Hot", type: "text", value: (l) => (l.isHot ? "Yes" : "No") },
   { header: "Created", type: "date", value: (l) => toISODate(l.createdAt) },
+  // Not read by the importer; it ignores columns it doesn't know.
+  { header: "Spam", type: "text", value: (l) => (l.isSpam ? "Yes" : "No") },
 ];
 
 export async function GET(request: NextRequest) {
@@ -60,30 +61,18 @@ export async function GET(request: NextRequest) {
   // Executive exporting "all records" gets all of their own, not everyone's.
   const scope = params.get("scope") === "all" ? "all" : "view";
 
-  const filter: Record<string, unknown> = { ...(await leadScopeFilter(user)) };
-
-  if (scope === "view") {
-    // Mirrors GET /api/leads exactly, so "Current view" means what the user
-    // is looking at — including its exclusion of leads that became customers.
-    for (const key of ["stage", "source", "clientType", "interestedIn"] as const) {
-      const v = params.get(key);
-      if (v) filter[key] = v;
-    }
-    if (await hasPermission(user, "leads.view_all")) {
-      const owner = params.get("owner");
-      // Without this the sentinel would be cast to an ObjectId and throw —
-      // the export of a view filtered to Unassigned is exactly the case
-      // someone reaches for when cleaning up after a removal.
-      if (owner === UNASSIGNED_OWNER) filter.owner = null;
-      else if (owner) filter.owner = owner;
-    }
-    Object.assign(filter, await excludeConverted(filter));
-  }
-  // "All records" deliberately keeps converted leads. It is a data dump, not
-  // a working list, and a backup or an audit that silently dropped every
-  // successful lead would be worse than useless. The two scopes therefore
-  // differ by more than the filter chips, which is why the distinction is
-  // spelled out in the dialog rather than left to be discovered.
+  // "Current view" is built by the same function as the list itself, so it
+  // is exactly what the user is looking at: same filters, same search, same
+  // Spam view, same hiding of converted and Won leads.
+  //
+  // "All records" deliberately keeps everything in scope — converted, Won and
+  // spam included, with a Spam column to tell them apart. It is a data dump,
+  // not a working list, and a backup that silently dropped records would be
+  // worse than useless. The dialog spells the difference out.
+  const filter =
+    scope === "view"
+      ? await buildLeadListFilter(user, params)
+      : { ...(await leadScopeFilter(user)) };
 
   const leads = (await Lead.find(filter as QueryFilter<LeadDoc>)
     .sort({ createdAt: -1 })

@@ -20,7 +20,17 @@ export const AUDIT_ACTIONS = [
   // trace worth keeping. Now it silently unassigns them, and the count of
   // what was orphaned is the thing you'd want later.
   "user_removed",
+  // Deleting a record leaves nothing behind on the record itself, so the
+  // trail has to live here. One row per record, bulk deletes included.
+  "lead_deleted",
+  "customer_deleted",
+  "project_deleted",
+  "service_request_deleted",
 ] as const;
+
+/** What kind of record a deletion row is about. */
+export const AUDIT_RECORD_KINDS = ["lead", "customer", "project", "service_request"] as const;
+export type AuditRecordKind = (typeof AUDIT_RECORD_KINDS)[number];
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -30,9 +40,16 @@ const AuditLogSchema = new Schema(
     /** Who performed it. */
     actor: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     actorEmail: { type: String, required: true },
-    /** Who it was done to. */
-    target: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
-    targetEmail: { type: String, required: true },
+    /**
+     * Who it was done to, for actions on a team member. Absent on record
+     * deletions, which use the record fields below instead.
+     */
+    target: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    targetEmail: { type: String, default: "" },
+    /** The record a deletion removed — its id and a readable label. */
+    recordKind: { type: String, enum: AUDIT_RECORD_KINDS, default: null },
+    recordId: { type: Schema.Types.ObjectId, default: null, index: true },
+    recordLabel: { type: String, default: "" },
     /** Free-form specifics, e.g. which permissions changed. */
     detail: { type: String, default: "" },
   },

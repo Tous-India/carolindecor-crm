@@ -5,6 +5,9 @@ import { getSessionUser, writableLeadFilter } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { createNotification } from "@/lib/notifications";
 import { STAGES, type Stage } from "@/lib/constants";
+import { convertedLeadIds } from "@/lib/convertedLeads";
+import { stageChangeText, stageTimestamps } from "@/lib/leadStage";
+import { recordDeletions } from "@/lib/audit";
 
 type Operation =
   | { type: "stage"; stage: Stage }
@@ -51,15 +54,51 @@ export async function POST(request: NextRequest) {
       if (!(STAGES as readonly string[]).includes(operation.stage)) {
         return NextResponse.json({ error: "Invalid stage" }, { status: 400 });
       }
-      // Every stage is settable in bulk. "Won" needed an exception while it
-      // created a Customer per lead; it's a plain label now.
-      const res = await Lead.updateMany(scope, {
-        $set: {
-          stage: operation.stage,
-          ...(operation.stage === "Lost" ? { lostAt: new Date() } : { lostAt: null }),
-        },
-      });
-      return summarize(ids.length, res.modifiedCount, res.matchedCount);
+      // Every stage is settable in bulk. Each lead still gets its own
+      // timeline entry naming the stage it came FROM, and its own lostAt /
+      // wonAt — the same as an edit of one lead (lib/leadStage). That needs
+      // the previous stages, so this reads before it writes; leads already
+      // in the target stage are left untouched rather than re-stamped.
+      const [current, converted] = await Promise.all([
+        Lead.find(scope, "stage lostAt wonAt").lean(),
+        convertedLeadIds(),
+      ]);
+      const convertedSet = new Set(converted.map(String));
+      const now = new Date();
+      const changes = current.filter((l) => l.stage !== operation.stage);
+
+      if (changes.length) {
+        // Cast: Mongoose's bulkWrite types expect a hydrated subdocument in
+        // $push, but it casts a plain object (and adds its _id) at runtime.
+        await Lead.bulkWrite(
+          changes.map((l) => {
+            const { lostAt, wonAt } = stageTimestamps({
+              previous: l.stage,
+              next: operation.stage,
+              current: { lostAt: l.lostAt, wonAt: l.wonAt },
+              isConverted: convertedSet.has(String(l._id)),
+              now,
+            });
+            return {
+              updateOne: {
+                filter: { _id: l._id },
+                update: {
+                  $set: { stage: operation.stage, lostAt, wonAt },
+                  $push: {
+                    activityLog: {
+                      type: "stage_change",
+                      text: `${stageChangeText(l.stage, operation.stage)} (bulk update)`,
+                      date: now,
+                      by: user.id,
+                    },
+                  },
+                },
+              },
+            };
+          }) as unknown as Parameters<typeof Lead.bulkWrite>[0]
+        );
+      }
+      return summarize(ids.length, changes.length, current.length);
     }
 
     case "owner": {
@@ -121,7 +160,19 @@ export async function POST(request: NextRequest) {
     case "delete": {
       const denied = await requirePermission(user, "leads.delete");
       if (denied) return denied;
-      const res = await Lead.deleteMany(scope);
+      // Read first: after the delete there is nothing left to name in the
+      // audit trail. Only what the scope actually matched is recorded.
+      const doomed = await Lead.find(scope, "name stage").lean();
+      await recordDeletions({
+        kind: "lead",
+        actor: { id: user.id, email: user.email },
+        records: doomed.map((l) => ({
+          id: l._id,
+          label: l.name,
+          detail: `Stage: ${l.stage} (bulk delete)`,
+        })),
+      });
+      const res = await Lead.deleteMany({ _id: { $in: doomed.map((l) => l._id) } });
       return summarize(ids.length, res.deletedCount, res.deletedCount);
     }
 

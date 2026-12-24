@@ -12,6 +12,7 @@ import {
   UserPlus,
   UserCheck,
   TrendingUp,
+  BarChart3,
   LayoutDashboard,
   Settings,
   LogOut,
@@ -22,15 +23,13 @@ import { BrandLockup } from "@/components/nav/BrandLockup";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { ROLE_LABELS } from "@/lib/constants";
 
-/**
- * Reports (/leads/reports) is deliberately absent from the nav. The page
- * still exists and still works — this hides the way in, it does not remove
- * the feature, so a bookmark keeps working and restoring it is one line.
- */
 const LEAD_TABS = [
   { href: "/leads", label: "All Leads", icon: Users },
   { href: "/leads/followups", label: "Follow-ups", icon: Clock },
 ];
+
+/** Shown only to holders of reports.view — mirrors the page's layout guard. */
+const REPORTS_TAB = { href: "/leads/reports", label: "Reports", icon: BarChart3 };
 
 const CUSTOMER_TABS = [
   { href: "/customers", label: "All Customers", icon: UserCheck },
@@ -106,6 +105,7 @@ export function SidebarContent({
   const { canAny } = usePermissions();
   // Mirrors the /team layout guard.
   const canSeeTeam = canAny(["team.invite", "team.edit_role", "team.remove", "team.reassign"]);
+  const leadTabs = canAny(["reports.view"]) ? [...LEAD_TABS, REPORTS_TAB] : LEAD_TABS;
   const initial = session?.user?.name?.trim()?.[0]?.toUpperCase() ?? "?";
   const [signingOut, setSigningOut] = useState(false);
 
@@ -166,7 +166,7 @@ export function SidebarContent({
             Leads
           </p>
           <div className="space-y-0.5">
-            {LEAD_TABS.map((tab) => (
+            {leadTabs.map((tab) => (
               <NavPill
                 key={tab.href}
                 href={tab.href}

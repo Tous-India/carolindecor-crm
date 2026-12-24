@@ -3,7 +3,7 @@ import { config } from "dotenv";
 // Honour an already-exported MONGODB_URI instead of letting .env.local win.
 config({ path: ".env.local", override: false });
 
-import { connectAndAnnounce } from "./announceDb";
+import { connectAndAnnounce, printErrorSafely } from "./announceDb";
 
 /**
  * Proposes and writes wonAt for leads that were won before it existed.
@@ -104,6 +104,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
+  printErrorSafely(err);
   process.exit(1);
 });

@@ -3,7 +3,7 @@ import { config } from "dotenv";
 // Honour an already-exported MONGODB_URI instead of letting .env.local win.
 config({ path: ".env.local", override: false });
 
-import { connectAndAnnounce } from "./announceDb";
+import { connectAndAnnounce, printErrorSafely } from "./announceDb";
 
 /**
  * Runs the website spam rules (lib/spam) over Website leads saved before
@@ -206,6 +206,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err instanceof Error ? err.stack : err);
+  printErrorSafely(err);
   process.exit(1);
 });

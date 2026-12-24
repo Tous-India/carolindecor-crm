@@ -1,4 +1,26 @@
 /**
+ * Strips connection strings and credentials from text before it is printed.
+ *
+ * A failed connection, a parse error or a driver stack trace can echo the
+ * URI — password included — into a terminal, a log or a pasted message.
+ * Every script prints errors through this, so no error can show it.
+ */
+export function redactSecrets(text: string): string {
+  let out = text;
+  const uri = process.env.MONGODB_URI;
+  if (uri) out = out.split(uri).join("[MONGODB_URI]");
+  return out
+    .replace(/(mongodb(?:\+srv)?:\/\/)[^\s"'`]*/gi, "$1[REDACTED]")
+    .replace(/(password|pwd)(["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, "$1$2[REDACTED]");
+}
+
+/** The only way a script should print an error. */
+export function printErrorSafely(err: unknown) {
+  const text = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  console.error(redactSecrets(text));
+}
+
+/**
  * Every script and verification harness must call this before doing
  * anything, so the target database is stated up front rather than assumed.
  *
@@ -23,12 +45,20 @@ export async function connectAndAnnounce(
   const mongoose = (await import("mongoose")).default;
 
   let conn;
-  if (opts.uri) {
-    conn = await mongoose.createConnection(opts.uri).asPromise();
-  } else {
-    const { connectDB } = await import("@/lib/db");
-    await connectDB();
-    conn = mongoose.connection;
+  try {
+    if (opts.uri) {
+      conn = await mongoose.createConnection(opts.uri).asPromise();
+    } else {
+      const { connectDB } = await import("@/lib/db");
+      await connectDB();
+      conn = mongoose.connection;
+    }
+  } catch (err) {
+    // Re-thrown without the driver's error object, whose message, stack and
+    // properties can carry the connection string.
+    const name = err instanceof Error ? err.name : "Error";
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(redactSecrets(`Could not connect (${name}): ${message}`));
   }
 
   const uri = opts.uri ?? process.env.MONGODB_URI ?? "";

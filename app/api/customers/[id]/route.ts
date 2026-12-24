@@ -1,5 +1,6 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
+import { parseClientType } from "@/lib/clientType";
 import { connectDB } from "@/lib/db";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
@@ -56,6 +57,16 @@ export async function PATCH(
   if (notMine) return notMine;
 
   const body = await request.json();
+
+  // "Select" arrives as "" and means "no client type": assigning undefined
+  // below clears the field. A value outside the list is a 400, not a 500.
+  if ("clientType" in body) {
+    const clientType = parseClientType(body.clientType);
+    if (!clientType.ok) {
+      return NextResponse.json({ error: clientType.error }, { status: 400 });
+    }
+    body.clientType = clientType.value;
+  }
 
   // Only when the number changes — see the matching block in the lead route.
   // The lead this customer came from shares its number, so it's excluded.

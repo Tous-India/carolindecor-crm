@@ -1,5 +1,6 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
+import { parseClientType } from "@/lib/clientType";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -66,6 +67,16 @@ export async function PATCH(
   if (notMine) return notMine;
 
   const body = await request.json();
+
+  // "Select" arrives as "" and means "no client type": assigning undefined
+  // below clears the field. A value outside the list is a 400, not a 500.
+  if ("clientType" in body) {
+    const clientType = parseClientType(body.clientType);
+    if (!clientType.ok) {
+      return NextResponse.json({ error: clientType.error }, { status: 400 });
+    }
+    body.clientType = clientType.value;
+  }
 
   // Only when the number actually changes. The form always sends `phone`,
   // and re-warning about the same match on every save would teach people to

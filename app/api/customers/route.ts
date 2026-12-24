@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseClientType } from "@/lib/clientType";
 import { connectDB } from "@/lib/db";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
@@ -53,6 +54,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "name and phone are required" }, { status: 400 });
   }
 
+  // "Select" arrives as "" — see lib/clientType. Checked before anything
+  // else so a bad value is a 400 with a reason, never a 500.
+  const clientType = parseClientType(body.clientType);
+  if (!clientType.ok) {
+    return NextResponse.json({ error: clientType.error }, { status: 400 });
+  }
+
   // Same warn-then-confirm flow as leads: a known number returns the matches,
   // and the form resends with allowDuplicate once they've been seen.
   if (!body.allowDuplicate) {
@@ -73,7 +81,7 @@ export async function POST(request: NextRequest) {
     name: body.name,
     phone: body.phone,
     email: body.email,
-    clientType: body.clientType,
+    clientType: clientType.value,
     interestedIn: body.interestedIn ?? [],
     owner,
     createdBy: user.id,

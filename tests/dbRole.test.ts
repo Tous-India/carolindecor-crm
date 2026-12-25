@@ -82,6 +82,36 @@ describe("the app on connect", () => {
     }
   });
 
+  it("production keeps its rule when VERCEL_ENV is production or unset", () => {
+    for (const vercelEnv of ["production", undefined]) {
+      expect(decideAppConnection({ dbName: "carolcrm", marker: PROD, nodeEnv: "production", vercelEnv }).action).toBe("ok");
+      expect(decideAppConnection({ dbName: "carolcrm_dev", marker: DEV, nodeEnv: "production", vercelEnv }).action).toBe("log-error");
+    }
+  });
+
+  it("preview: ok only on a development-marked database", () => {
+    expect(decideAppConnection({ dbName: "carolcrm_dev", marker: DEV, nodeEnv: "production", vercelEnv: "preview" }).action).toBe("ok");
+  });
+
+  it("preview: the live database or a missing marker is logged loudly, never refused", () => {
+    const cases: [string, Marker, string][] = [
+      ["carolcrm", PROD, "marked production"],
+      ["carolcrm_dev", null, "not marked"],
+    ];
+    for (const [dbName, marker, says] of cases) {
+      const d = decideAppConnection({ dbName, marker, nodeEnv: "production", vercelEnv: "preview" });
+      expect(d.action).toBe("log-error");
+      expect(d.message).toContain("PREVIEW DATABASE ROLE MISMATCH");
+      expect(d.message).toContain(says);
+      expect(d.message).toContain("Preview MONGODB_URI");
+    }
+  });
+
+  it("local rules ignore VERCEL_ENV", () => {
+    expect(decideAppConnection({ dbName: "carolcrm_dev", marker: null, nodeEnv: "development", vercelEnv: "preview" }).action).toBe("refuse");
+    expect(decideAppConnection({ dbName: "carolcrm_dev", marker: DEV, nodeEnv: "development", vercelEnv: "preview" }).action).toBe("ok");
+  });
+
   it("dev server: only a development-marked database", () => {
     expect(decideAppConnection({ dbName: "carolcrm_dev", marker: DEV, nodeEnv: "development" }).action).toBe("ok");
     expect(decideAppConnection({ dbName: "carolcrm_dev", marker: null, nodeEnv: "development" }).action).toBe("refuse");

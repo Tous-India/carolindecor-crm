@@ -25,6 +25,8 @@
  *  - The production app logs an error if its database is not marked
  *    production, and keeps running — taking the live site down over a
  *    marker would be worse than the mistake it reports.
+ *  - A Vercel Preview (VERCEL_ENV=preview) logs an error unless its database
+ *    is marked development.
  *
  * The strongest layer is not here: separate Atlas users, so the dev
  * credentials in .env.local cannot open the live database at all.
@@ -100,13 +102,33 @@ export function decideScriptAccess(input: {
   };
 }
 
-/** What the app does on connecting, by mode. Never throws for production. */
+/**
+ * What the app does on connecting, by mode. Never throws for a production
+ * build.
+ *
+ * Vercel Preview deployments are production builds (NODE_ENV=production), so
+ * NODE_ENV alone cannot tell them from the live CRM. VERCEL_ENV can: a
+ * preview must be on the development database, and anything else (the live
+ * database, or one with no marker) is logged loudly. It is not refused, for
+ * the same reason production isn't: the log is the alarm.
+ */
 export function decideAppConnection(input: {
   dbName: string;
   marker: Marker;
   nodeEnv: string | undefined;
+  vercelEnv?: string | undefined;
 }): { action: "ok" | "log-error" | "refuse"; message?: string } {
-  const { dbName, marker, nodeEnv } = input;
+  const { dbName, marker, nodeEnv, vercelEnv } = input;
+  if (nodeEnv === "production" && vercelEnv === "preview") {
+    if (marker?.role === "development") return { action: "ok" };
+    return {
+      action: "log-error",
+      message:
+        `PREVIEW DATABASE ROLE MISMATCH: this preview deployment is connected to "${dbName}", which is ` +
+        `${marker ? `marked ${marker.role}` : "not marked"}. A preview must use the development database. ` +
+        `Check the Preview MONGODB_URI in Vercel.`,
+    };
+  }
   if (nodeEnv === "production") {
     if (marker?.role === "production") return { action: "ok" };
     return {

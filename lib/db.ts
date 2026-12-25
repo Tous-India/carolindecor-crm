@@ -39,6 +39,8 @@ export async function enableAutoIndexes(m: typeof mongoose) {
  * - `next dev` refuses any database not marked development, so a laptop can
  *   never run against the live data again by an .env.local slip.
  * - The production app logs an error on a mismatch and keeps serving.
+ * - A Vercel Preview (VERCEL_ENV=preview) expects the development marker
+ *   instead, and logs an error for anything else, including no marker.
  */
 async function checkRole(m: typeof mongoose) {
   if (!process.env.NEXT_RUNTIME) return;
@@ -51,6 +53,7 @@ async function checkRole(m: typeof mongoose) {
     dbName: m.connection.name,
     marker,
     nodeEnv: process.env.NODE_ENV,
+    vercelEnv: process.env.VERCEL_ENV,
   });
   if (decision.action === "log-error") console.error(`[db] ${decision.message}`);
   if (decision.action === "refuse") {

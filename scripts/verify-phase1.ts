@@ -27,6 +27,10 @@ if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) {
   console.error(`Refusing: BASE_URL must be a local server (http://localhost:<port>), got ${BASE}.`);
   process.exit(2);
 }
+// Clean website enquiries notify every admin, including any copied real
+// account in the database. Those checks are skipped unless this flag says a
+// person approved in-app notifications for this run (they are deleted by id).
+const ALLOW_ADMIN_NOTIFICATIONS = process.argv.includes("--allow-admin-notifications");
 const RUN = Date.now().toString(36);
 const PASSWORD = `Verify-${RUN}-pw!`;
 
@@ -356,7 +360,7 @@ async function main() {
     const { Notification } = await import("@/models/Notification");
     const realAdmins = await User.countDocuments({ role: "admin", _id: { $nin: created.users } });
     const honeyAll = await trackByPhone(intakePhones.honey);
-    if (realAdmins > 0) {
+    if (realAdmins > 0 && !ALLOW_ADMIN_NOTIFICATIONS) {
       for (const label of [
         "clean enquiry is never merged into a spam lead",
         "a repeat clean enquiry within 24h merges",
@@ -549,9 +553,17 @@ async function main() {
     check("editing a customer to an unknown Client Type → 400", ct8.status === 400, ct8.status);
 
     // --- 9. Nobody outside this run was notified ----------------------------
-    console.log("9. Notifications reached only this run's throwaway users");
-    const strayNotes = await Notification.find({ createdAt: { $gte: runStart }, recipient: { $nin: created.users } }, "_id").lean();
-    check("no notification went to a user outside this run", strayNotes.length === 0, strayNotes.length);
+    const strayNotes = await Notification.find({ createdAt: { $gte: runStart }, recipient: { $nin: created.users } }, "_id link").lean();
+    if (ALLOW_ADMIN_NOTIFICATIONS) {
+      console.log("9. Notifications outside this run's users are only about this run's leads");
+      const ours = new Set(created.leads.map((id) => `/leads?lead=${id}`));
+      for (const n of strayNotes) if (!created.notifications.includes(String(n._id))) created.notifications.push(String(n._id));
+      check("every notification to a non-test user is about a lead this run created (and is deleted below)", strayNotes.every((n) => ours.has(String(n.link))), strayNotes.map((n) => n.link));
+      console.log(`  notifications written to non-test users: ${strayNotes.length}`);
+    } else {
+      console.log("9. Notifications reached only this run's throwaway users");
+      check("no notification went to a user outside this run", strayNotes.length === 0, strayNotes.length);
+    }
   } finally {
     console.log("\n--- cleanup (by id) ---");
     // Side records the routes wrote about this run's records (notifications

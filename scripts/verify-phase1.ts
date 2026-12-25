@@ -31,9 +31,16 @@ const RUN = Date.now().toString(36);
 const PASSWORD = `Verify-${RUN}-pw!`;
 
 let failures = 0;
+let passes = 0;
+const skipped: string[] = [];
 function check(label: string, ok: boolean, detail?: unknown) {
-  if (!ok) failures += 1;
+  if (ok) passes += 1;
+  else failures += 1;
   console.log(`${ok ? "  PASS" : "  FAIL"}  ${label}${!ok && detail !== undefined ? `  →  ${JSON.stringify(detail)}` : ""}`);
+}
+function skip(label: string, why: string) {
+  skipped.push(label);
+  console.log(`  SKIP  ${label}  (${why})`);
 }
 
 /** A random valid Indian mobile, unique enough per run. */
@@ -109,6 +116,7 @@ async function main() {
   const { Customer } = await import("@/models/Customer");
   const { PERMISSION_KEYS } = await import("@/lib/permissions");
 
+  const runStart = new Date();
   const created: Record<string, string[]> = {
     users: [],
     leads: [],
@@ -123,7 +131,7 @@ async function main() {
     const passwordHash = await bcrypt.hash(PASSWORD, 10);
     const mkUser = async (tag: string, role: "admin" | "manager" | "sales_executive", permissions: string[]) => {
       const u = await User.create({
-        name: `Verify ${tag} ${RUN}`,
+        name: `ZZ TEST Verify ${tag} ${RUN}`,
         email: `verify-${tag}-${RUN}@example.test`,
         passwordHash,
         role,
@@ -171,13 +179,13 @@ async function main() {
       created.leads.push(String(l._id));
       return l;
     };
-    const newLead = await mkLead({ name: `V New ${RUN}`, phone: phones.newLead, owner: exec._id, stage: "New" });
-    await mkLead({ name: `V Won ${RUN}`, phone: phones.wonUnconverted, owner: exec._id, stage: "Won" });
-    const convertedLead = await mkLead({ name: `V Conv ${RUN}`, phone: phones.convertedEdited, owner: exec._id, stage: "Contacted" });
-    await mkLead({ name: `V Lost ${RUN}`, phone: phones.lost, owner: exec._id, stage: "Lost" });
+    const newLead = await mkLead({ name: `ZZ TEST New ${RUN}`, phone: phones.newLead, owner: exec._id, stage: "New" });
+    await mkLead({ name: `ZZ TEST Won ${RUN}`, phone: phones.wonUnconverted, owner: exec._id, stage: "Won" });
+    const convertedLead = await mkLead({ name: `ZZ TEST Conv ${RUN}`, phone: phones.convertedEdited, owner: exec._id, stage: "Contacted" });
+    await mkLead({ name: `ZZ TEST Lost ${RUN}`, phone: phones.lost, owner: exec._id, stage: "Lost" });
     // A lead with today's follow-up that is spam: must not appear anywhere.
     await mkLead({
-      name: `V Spam ${RUN}`,
+      name: `ZZ TEST Spam ${RUN}`,
       phone: phones.spamOwned,
       owner: exec._id,
       isSpam: true,
@@ -187,7 +195,7 @@ async function main() {
     // A pre-Phase-1 document: no phoneNormalized, no isSpam, formatted phone.
     const oldFormatted = `+91 ${phones.oldDoc.slice(0, 5)} ${phones.oldDoc.slice(5)}`;
     const raw = await Lead.collection.insertOne({
-      name: `V Old ${RUN}`,
+      name: `ZZ TEST Old ${RUN}`,
       phone: oldFormatted,
       source: "Walk-in",
       stage: "New",
@@ -201,7 +209,7 @@ async function main() {
     });
     created.leads.push(String(raw.insertedId));
     // Someone else's lead.
-    const otherLead = await mkLead({ name: `V Other ${RUN}`, phone: phones.otherLead, owner: other._id, stage: "New" });
+    const otherLead = await mkLead({ name: `ZZ TEST Other ${RUN}`, phone: phones.otherLead, owner: other._id, stage: "New" });
 
     // Converted lead → customer, stage later edited away from Won.
     const convCustomer = await Customer.create({
@@ -213,7 +221,7 @@ async function main() {
     });
     created.customers.push(String(convCustomer._id));
     const soloCustomer = await Customer.create({
-      name: `V Customer ${RUN}`,
+      name: `ZZ TEST Customer ${RUN}`,
       phone: phones.customerOnly,
       owner: other._id,
       createdBy: admin._id,
@@ -259,44 +267,44 @@ async function main() {
     const s1 = await api(sExec, `/api/leads?q=${phones.wonUnconverted.slice(-6)}`);
     check("finds a Won lead by part of its mobile", (s1.body.leads as { phone: string }[])?.some((l) => l.phone === phones.wonUnconverted), s1.body);
     const s2 = await api(sExec, `/api/leads?q=${encodeURIComponent("+91 " + phones.oldDoc.slice(0, 5))}`);
-    check("finds an un-backfilled record by a +91 partial", (s2.body.leads as { name: string }[])?.some((l) => l.name === `V Old ${RUN}`), s2.body);
+    check("finds an un-backfilled record by a +91 partial", (s2.body.leads as { name: string }[])?.some((l) => l.name === `ZZ TEST Old ${RUN}`), s2.body);
     const s3 = await api(sExec, `/api/leads?q=${phones.otherLead}`);
     check("does NOT find someone else's lead without view_all", (s3.body.leads as unknown[])?.length === 0, s3.body);
     const s4 = await api(sAdmin, `/api/leads?q=${phones.otherLead}`);
     check("admin (view_all) does find it", (s4.body.leads as unknown[])?.length === 1, s4.body);
-    const s5 = await api(sExec, `/api/leads?q=V%20Conv%20${RUN}`);
+    const s5 = await api(sExec, `/api/leads?q=ZZ%20TEST%20Conv%20${RUN}`);
     check("finds a converted lead by name", (s5.body.leads as unknown[])?.length === 1, s5.body);
-    const s6 = await api(sExec, `/api/leads?q=V%20Spam%20${RUN}`);
+    const s6 = await api(sExec, `/api/leads?q=ZZ%20TEST%20Spam%20${RUN}`);
     check("search on the working list leaves spam out", (s6.body.leads as unknown[])?.length === 0, s6.body);
-    const s7 = await api(sExec, `/api/leads?q=V%20&source=Walk-in`);
-    check("search combines with filters", (s7.body.leads as { name: string }[])?.every((l) => l.name.startsWith("V Old")) && (s7.body.leads as unknown[]).length === 1, s7.body);
+    const s7 = await api(sExec, `/api/leads?q=ZZ%20TEST%20&source=Walk-in`);
+    check("search combines with filters", (s7.body.leads as { name: string }[])?.every((l) => l.name.startsWith("ZZ TEST Old")) && (s7.body.leads as unknown[]).length === 1, s7.body);
     const c1 = await api(sAdmin, `/api/customers?q=${phones.customerOnly.slice(-5)}`);
     check("customer search by mobile", (c1.body.customers as unknown[])?.length === 1, c1.body);
-    const c2 = await api(sExec, `/api/customers?q=V%20Customer%20${RUN}`);
+    const c2 = await api(sExec, `/api/customers?q=ZZ%20TEST%20Customer%20${RUN}`);
     check("customer search respects scope", (c2.body.customers as unknown[])?.length === 0, c2.body);
     const list = await api(sExec, "/api/leads");
     const names = (list.body.leads as { name: string }[]).map((l) => l.name);
-    check("working list (no search) still hides Won and converted", !names.includes(`V Won ${RUN}`) && !names.includes(`V Conv ${RUN}`), names);
+    check("working list (no search) still hides Won and converted", !names.includes(`ZZ TEST Won ${RUN}`) && !names.includes(`ZZ TEST Conv ${RUN}`), names);
 
     // --- 3. Duplicates ------------------------------------------------------
     console.log("3. Duplicate mobile check");
-    const dupBody = { name: `V Dup ${RUN}`, phone: `0${phones.otherLead.slice(0, 5)}-${phones.otherLead.slice(5)}`, source: "Referral" };
+    const dupBody = { name: `ZZ TEST Dup ${RUN}`, phone: `0${phones.otherLead.slice(0, 5)}-${phones.otherLead.slice(5)}`, source: "Referral" };
     const d1 = await api(sExec, "/api/leads", { method: "POST", body: JSON.stringify(dupBody) });
     check("409 on a known number in another format", d1.status === 409, d1.status);
     const d1m = d1.body.duplicates as Record<string, unknown>[];
     check("exec sees only that it exists — no name, no id", d1m?.length === 1 && d1m[0].visible === false && !JSON.stringify(d1m).includes("Other"), d1m);
     const d2 = await api(sAdmin, "/api/leads", { method: "POST", body: JSON.stringify(dupBody) });
     const d2m = d2.body.duplicates as Record<string, unknown>[];
-    check("admin sees the match with name and link", d2.status === 409 && d2m?.[0]?.visible === true && d2m?.[0]?.name === `V Other ${RUN}`, d2.body);
+    check("admin sees the match with name and link", d2.status === 409 && d2m?.[0]?.visible === true && d2m?.[0]?.name === `ZZ TEST Other ${RUN}`, d2.body);
     const d3 = await api(sExec, "/api/leads", { method: "POST", body: JSON.stringify({ ...dupBody, allowDuplicate: true }) });
     check("Save anyway creates it", d3.status === 201, d3.status);
     const dupLeadId = String((d3.body.lead as { _id: string })?._id);
     if (d3.status === 201) created.leads.push(dupLeadId);
-    const d4 = await api(sExec, `/api/leads/${newLead._id}`, { method: "PATCH", body: JSON.stringify({ name: "V New renamed " + RUN, phone: phones.newLead }) });
+    const d4 = await api(sExec, `/api/leads/${newLead._id}`, { method: "PATCH", body: JSON.stringify({ name: "ZZ TEST New renamed " + RUN, phone: phones.newLead }) });
     check("editing without changing the number doesn't warn", d4.status === 200, d4.status);
     const d5 = await api(sExec, `/api/leads/${convertedLead._id}`, { method: "PATCH", body: JSON.stringify({ phone: `+91${phones.convertedEdited}` }) });
     check("a lead isn't a duplicate of its own customer", d5.status === 200, d5.body);
-    const d6 = await api(sAdmin, "/api/customers", { method: "POST", body: JSON.stringify({ name: "V C dup", phone: phones.customerOnly }) });
+    const d6 = await api(sAdmin, "/api/customers", { method: "POST", body: JSON.stringify({ name: "ZZ TEST C dup", phone: phones.customerOnly }) });
     check("customer add warns too", d6.status === 409, d6.status);
 
     // Import preview: an existing number, and a repeat inside the file.
@@ -325,51 +333,72 @@ async function main() {
       return found;
     };
 
-    const i1 = await intake({ name: "V Honey", phone: intakePhones.honey, website: "autofilled" });
+    const i1 = await intake({ name: "ZZ TEST Honey", phone: intakePhones.honey, website: "autofilled" });
     const honey = await Lead.findOne({ phoneNormalized: intakePhones.honey }).lean();
     await trackByPhone(intakePhones.honey);
     check("honeypot hit is saved as spam, not dropped", i1.status === 201 && honey?.isSpam === true && honey?.spamReasons?.includes("honeypot"), { status: i1.status, honey: honey?.spamReasons });
     check("…and the response looks like any other", i1.body.ok === true && !("spam" in i1.body), i1.body);
 
-    await intake({ name: "V Link", phone: `+91 ${intakePhones.link}`, message: "cheap SEO at www.rank.example.xyz" });
+    await intake({ name: "ZZ TEST Link", phone: `+91 ${intakePhones.link}`, message: "cheap SEO at www.rank.example.xyz" });
     const linky = await Lead.findOne({ phoneNormalized: intakePhones.link }).lean();
     await trackByPhone(intakePhones.link);
     check("link in message → spam with reason", linky?.isSpam === true && linky?.spamReasons?.includes("link_in_message"), linky?.spamReasons);
 
-    const i3 = await intake({ name: "V Bad", phone: "12345", message: `bad ${RUN}` });
-    const bad = await Lead.findOne({ name: "V Bad", phone: "12345", createdAt: { $gte: new Date(Date.now() - 60_000) } }).lean();
+    const i3 = await intake({ name: "ZZ TEST Bad", phone: "12345", message: `bad ${RUN}` });
+    const bad = await Lead.findOne({ name: "ZZ TEST Bad", phone: "12345", createdAt: { $gte: new Date(Date.now() - 60_000) } }).lean();
     if (bad) created.leads.push(String(bad._id));
     check("invalid mobile is saved (not rejected) and flagged", i3.status === 201 && bad?.isSpam === true && bad?.spamReasons?.includes("invalid_mobile"), { status: i3.status, bad: bad?.spamReasons });
 
-    // A clean enquiry using the honeypot lead's number must NOT merge into it.
-    const i4 = await intake({ name: "V Real", phone: intakePhones.honey });
-    const honeyAll = await trackByPhone(intakePhones.honey);
-    check("clean enquiry is never merged into a spam lead", i4.status === 201 && honeyAll.length === 2, { status: i4.status, count: honeyAll.length });
-
-    const i5 = await intake({ name: "V Clean", phone: intakePhones.clean });
-    const i6 = await intake({ name: "V Clean again", phone: `0${intakePhones.clean}` });
-    const cleanAll = await trackByPhone(intakePhones.clean);
-    check("a repeat clean enquiry within 24h merges", i5.status === 201 && i6.body.deduplicated === true && cleanAll.length === 1, { i5: i5.status, i6: i6.body, n: cleanAll.length });
-
-    await intake({ name: "V Existing customer", phone: phones.customerOnly });
-    const dupIntake = await Lead.findOne({ name: "V Existing customer", phoneNormalized: phones.customerOnly }).lean();
-    if (dupIntake) created.leads.push(String(dupIntake._id));
-    check("a number already on a customer is flagged as a duplicate", dupIntake?.duplicateOf?.kind === "customer" && String(dupIntake?.duplicateOf?.id) === String(soloCustomer._id), dupIntake?.duplicateOf);
-    check("…and the timeline note doesn't name the customer", !JSON.stringify(dupIntake?.activityLog ?? []).includes("V Customer"), dupIntake?.activityLog);
-
-    // Notifications: spam must not notify; clean ones do. Collect for cleanup.
+    // A CLEAN website enquiry notifies every admin. If this database holds an
+    // admin who isn't one of this run's throwaway users (a copy of a real
+    // account), those checks are skipped: no notification may reach a real
+    // person, even in a development database.
     const { Notification } = await import("@/models/Notification");
-    const intakeIds = [honey?._id, linky?._id, bad?._id, ...honeyAll.map((h) => h._id), ...cleanAll.map((c) => c._id), dupIntake?._id].filter(Boolean);
-    const notes = await Notification.find({ link: { $in: intakeIds.map((id) => `/leads?lead=${id}`) } }, "_id link").lean();
-    for (const n of notes) created.notifications.push(String(n._id));
-    const notified = new Set(notes.map((n) => n.link));
-    check("no notification for spam leads", ![honey?._id, linky?._id, bad?._id].some((id) => notified.has(`/leads?lead=${id}`)), [...notified]);
-    check("clean website leads do notify", cleanAll.every((c) => notified.has(`/leads?lead=${c._id}`)), [...notified]);
+    const realAdmins = await User.countDocuments({ role: "admin", _id: { $nin: created.users } });
+    const honeyAll = await trackByPhone(intakePhones.honey);
+    if (realAdmins > 0) {
+      for (const label of [
+        "clean enquiry is never merged into a spam lead",
+        "a repeat clean enquiry within 24h merges",
+        "a number already on a customer is flagged as a duplicate",
+        "…and the timeline note doesn't name the customer",
+        "clean website leads do notify",
+        "admin opening it sees which customer",
+      ]) skip(label, `${realAdmins} non-test admin(s) in this database would be notified`);
+      const notes = await Notification.find({ link: { $in: [honey?._id, linky?._id, bad?._id].filter(Boolean).map((id) => `/leads?lead=${id}`) } }, "_id").lean();
+      for (const n of notes) created.notifications.push(String(n._id));
+      check("no notification for spam leads", notes.length === 0, notes);
+    } else {
+      // A clean enquiry using the honeypot lead's number must NOT merge into it.
+      const i4 = await intake({ name: "ZZ TEST Real", phone: intakePhones.honey });
+      const honeyBoth = await trackByPhone(intakePhones.honey);
+      check("clean enquiry is never merged into a spam lead", i4.status === 201 && honeyBoth.length === 2, { status: i4.status, count: honeyBoth.length });
 
-    // Resolution on read, per viewer.
-    const asAdmin = await api(sAdmin, `/api/leads/${dupIntake?._id}`);
-    const dupInfo = (asAdmin.body.lead as { duplicate?: Record<string, unknown> })?.duplicate;
-    check("admin opening it sees which customer", dupInfo?.visible === true && dupInfo?.name === `V Customer ${RUN}`, dupInfo);
+      const i5 = await intake({ name: "ZZ TEST Clean", phone: intakePhones.clean });
+      const i6 = await intake({ name: "ZZ TEST Clean again", phone: `0${intakePhones.clean}` });
+      const cleanAll = await trackByPhone(intakePhones.clean);
+      check("a repeat clean enquiry within 24h merges", i5.status === 201 && i6.body.deduplicated === true && cleanAll.length === 1, { i5: i5.status, i6: i6.body, n: cleanAll.length });
+
+      await intake({ name: "ZZ TEST Existing customer", phone: phones.customerOnly });
+      const dupIntake = await Lead.findOne({ name: "ZZ TEST Existing customer", phoneNormalized: phones.customerOnly }).lean();
+      if (dupIntake) created.leads.push(String(dupIntake._id));
+      check("a number already on a customer is flagged as a duplicate", dupIntake?.duplicateOf?.kind === "customer" && String(dupIntake?.duplicateOf?.id) === String(soloCustomer._id), dupIntake?.duplicateOf);
+      check("…and the timeline note doesn't name the customer", !JSON.stringify(dupIntake?.activityLog ?? []).includes("ZZ TEST Customer"), dupIntake?.activityLog);
+
+      // Notifications: spam must not notify; clean ones do. Collect for cleanup.
+      const intakeIds = [honey?._id, linky?._id, bad?._id, ...honeyBoth.map((h) => h._id), ...cleanAll.map((c) => c._id), dupIntake?._id].filter(Boolean);
+      const notes = await Notification.find({ link: { $in: intakeIds.map((id) => `/leads?lead=${id}`) } }, "_id link").lean();
+      for (const n of notes) created.notifications.push(String(n._id));
+      const notified = new Set(notes.map((n) => n.link));
+      check("no notification for spam leads", ![honey?._id, linky?._id, bad?._id].some((id) => notified.has(`/leads?lead=${id}`)), [...notified]);
+      check("clean website leads do notify", cleanAll.every((c) => notified.has(`/leads?lead=${c._id}`)), [...notified]);
+
+      // Resolution on read, per viewer.
+      const asAdmin = await api(sAdmin, `/api/leads/${dupIntake?._id}`);
+      const dupInfo = (asAdmin.body.lead as { duplicate?: Record<string, unknown> })?.duplicate;
+      check("admin opening it sees which customer", dupInfo?.visible === true && dupInfo?.name === `ZZ TEST Customer ${RUN}`, dupInfo);
+    }
+    void honeyAll;
 
     // --- 5. Spam view and actions ------------------------------------------
     console.log("5. Spam view, count and actions");
@@ -380,7 +409,7 @@ async function main() {
     const wl = await api(sAdmin, `/api/leads?q=${intakePhones.link}`);
     check("working list excludes it", (wl.body.leads as unknown[])?.length === 0, wl.body);
     const fu = await api(sExec, "/api/leads/followups?window=today");
-    check("spam with today's follow-up is not in Follow-ups", !(fu.body.leads as { name: string }[])?.some((l) => l.name === `V Spam ${RUN}`), fu.body.counts);
+    check("spam with today's follow-up is not in Follow-ups", !(fu.body.leads as { name: string }[])?.some((l) => l.name === `ZZ TEST Spam ${RUN}`), fu.body.counts);
 
     const before1 = await api(sExec, "/api/reports/leads");
     const m1 = await api(sExec, `/api/leads/${newLead._id}/spam`, { method: "POST", body: JSON.stringify({ spam: true }) });
@@ -414,7 +443,7 @@ async function main() {
     const del = await api(sAdmin, `/api/leads/${dupLeadId}`, { method: "DELETE" });
     const audit = await AuditLog.findOne({ recordId: dupLeadId, action: "lead_deleted" }).lean();
     if (audit) created.auditlogs.push(String(audit._id));
-    check("deleting a lead writes an audit row", del.status === 200 && audit?.recordLabel === `V Dup ${RUN}`, audit);
+    check("deleting a lead writes an audit row", del.status === 200 && audit?.recordLabel === `ZZ TEST Dup ${RUN}`, audit);
     if (del.status === 200) created.leads = created.leads.filter((id) => id !== dupLeadId);
 
     // Old document still renders and counts.
@@ -476,23 +505,83 @@ async function main() {
 
     const exAll = await api(sExec, "/api/leads/export?scope=all&format=csv");
     const exAllText = String(exAll.body);
-    check("exec: \"All\" leads export has own leads only", exAll.status === 200 && exAllText.includes(`V Lost ${RUN}`) && !exAllText.includes(`V Other ${RUN}`), exAll.status);
-    const exView = String((await api(sExec, `/api/leads/export?scope=view&format=csv&owner=${other._id}&q=${encodeURIComponent(`V Other ${RUN}`)}`)).body);
-    check("exec: view export can't be pointed at another owner", !exView.includes(`V Other ${RUN}`));
+    check("exec: \"All\" leads export has own leads only", exAll.status === 200 && exAllText.includes(`ZZ TEST Lost ${RUN}`) && !exAllText.includes(`ZZ TEST Other ${RUN}`), exAll.status);
+    const exView = String((await api(sExec, `/api/leads/export?scope=view&format=csv&owner=${other._id}&q=${encodeURIComponent(`ZZ TEST Other ${RUN}`)}`)).body);
+    check("exec: view export can't be pointed at another owner", !exView.includes(`ZZ TEST Other ${RUN}`));
     const exCust = String((await api(sExec, "/api/customers/export?scope=all&format=csv")).body);
-    check("exec: \"All\" customers export has own customers only", exCust.includes(`V Conv ${RUN}`) && !exCust.includes(`V Customer ${RUN}`));
+    check("exec: \"All\" customers export has own customers only", exCust.includes(`ZZ TEST Conv ${RUN}`) && !exCust.includes(`ZZ TEST Customer ${RUN}`));
     const exOther = String((await api(sOther, "/api/leads/export?scope=all&format=csv")).body);
-    check("other: \"All\" leads export doesn't contain exec's leads", exOther.includes(`V Other ${RUN}`) && !exOther.includes(`V Lost ${RUN}`));
+    check("other: \"All\" leads export doesn't contain exec's leads", exOther.includes(`ZZ TEST Other ${RUN}`) && !exOther.includes(`ZZ TEST Lost ${RUN}`));
     void otherLead;
+
+    // --- 8. Client Type left on "Select" ------------------------------------
+    console.log("8. Client Type (blank is fine, a wrong value is a 400, never a 500)");
+    const newLeadBody = (clientType: unknown, tag: string) =>
+      JSON.stringify({ name: `ZZ TEST CT ${tag} ${RUN}`, phone: mobile(), source: "Referral", clientType });
+    const ct1 = await api(sExec, "/api/leads", { method: "POST", body: newLeadBody("", "blank") });
+    const ct1Id = (ct1.body.lead as { _id?: string })?._id;
+    if (ct1Id) created.leads.push(String(ct1Id));
+    const ct1Doc = ct1Id ? await Lead.findById(ct1Id, "clientType").lean() : null;
+    check("add lead with Client Type left blank → 201, saved without one", ct1.status === 201 && !!ct1Doc && !ct1Doc.clientType, { status: ct1.status, body: ct1.body });
+    const ct2 = await api(sExec, "/api/leads", { method: "POST", body: newLeadBody("Homeowner", "home") });
+    const ct2Id = (ct2.body.lead as { _id?: string })?._id;
+    if (ct2Id) created.leads.push(String(ct2Id));
+    const ct2Doc = ct2Id ? await Lead.findById(ct2Id, "clientType").lean() : null;
+    check("add lead with Client Type Homeowner → saved as Homeowner", ct2.status === 201 && ct2Doc?.clientType === "Homeowner", { status: ct2.status });
+    const ct3 = await api(sExec, "/api/leads", { method: "POST", body: newLeadBody("Spaceship", "bad") });
+    const ct3Id = (ct3.body.lead as { _id?: string })?._id;
+    if (ct3Id) created.leads.push(String(ct3Id));
+    check("add lead with an unknown Client Type → 400 with a readable message", ct3.status === 400 && /not valid/.test(String(ct3.body.error)), ct3.body);
+    if (ct2Id) {
+      const ct4 = await api(sExec, `/api/leads/${ct2Id}`, { method: "PATCH", body: JSON.stringify({ clientType: "" }) });
+      const ct4Doc = await Lead.findById(ct2Id, "clientType").lean();
+      check("editing a lead back to Select clears it → 200", ct4.status === 200 && !ct4Doc?.clientType, { status: ct4.status, body: ct4.body });
+      const ct5 = await api(sExec, `/api/leads/${ct2Id}`, { method: "PATCH", body: JSON.stringify({ clientType: "Spaceship" }) });
+      check("editing a lead to an unknown Client Type → 400", ct5.status === 400, ct5.status);
+    }
+    const ct6 = await api(sExec, "/api/customers", { method: "POST", body: JSON.stringify({ name: `ZZ TEST CT customer ${RUN}`, phone: mobile(), clientType: "" }) });
+    const ct6Id = (ct6.body.customer as { _id?: string })?._id;
+    if (ct6Id) created.customers.push(String(ct6Id));
+    check("add customer with Client Type left blank → 201", ct6.status === 201, { status: ct6.status, body: ct6.body });
+    const ct7 = await api(sAdmin, `/api/customers/${soloCustomer._id}`, { method: "PATCH", body: JSON.stringify({ clientType: "" }) });
+    check("editing a customer with Client Type blank → 200", ct7.status === 200, { status: ct7.status, body: ct7.body });
+    const ct8 = await api(sAdmin, `/api/customers/${soloCustomer._id}`, { method: "PATCH", body: JSON.stringify({ clientType: "Spaceship" }) });
+    check("editing a customer to an unknown Client Type → 400", ct8.status === 400, ct8.status);
+
+    // --- 9. Nobody outside this run was notified ----------------------------
+    console.log("9. Notifications reached only this run's throwaway users");
+    const strayNotes = await Notification.find({ createdAt: { $gte: runStart }, recipient: { $nin: created.users } }, "_id").lean();
+    check("no notification went to a user outside this run", strayNotes.length === 0, strayNotes.length);
   } finally {
     console.log("\n--- cleanup (by id) ---");
+    // Side records the routes wrote about this run's records (notifications
+    // to its users or about its leads, audit rows about its records): their
+    // ids are collected here and deleted by id like everything else.
+    try {
+      const { Notification } = await import("@/models/Notification");
+      const { AuditLog } = await import("@/models/AuditLog");
+      const add = (key: string, ids: string[]) => {
+        for (const id of ids) if (!created[key].includes(id)) created[key].push(id);
+      };
+      const notes = await Notification.find(
+        { $or: [{ link: { $in: created.leads.map((id) => `/leads?lead=${id}`) } }, { recipient: { $in: created.users } }] },
+        "_id"
+      ).lean();
+      add("notifications", notes.map((n) => String(n._id)));
+      const audits = await AuditLog.find({ recordId: { $in: [...created.leads, ...created.customers, ...created.projects] } }, "_id").lean();
+      add("auditlogs", audits.map((a) => String(a._id)));
+    } catch (err) {
+      console.error("  could not collect side records:", err instanceof Error ? err.message : err);
+      failures += 1;
+    }
     const report = await deleteByIds(conn as never, created);
     const short = Object.values(report).some((r) => r.deleted !== r.expected);
     if (short) failures += 1;
     await mongoose.disconnect();
   }
 
-  console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
+  console.log(`\npassed: ${passes}   failed: ${failures}   skipped: ${skipped.length}`);
+  console.log(failures === 0 ? "ALL CHECKS PASSED" : `${failures} CHECK(S) FAILED`);
   process.exit(failures === 0 ? 0 : 1);
 }
 

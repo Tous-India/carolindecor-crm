@@ -10,6 +10,8 @@ import {
   Users,
   Clock,
   IndianRupee,
+  CircleCheckBig,
+  SquareKanban,
   UserPlus,
   UserCheck,
   TrendingUp,
@@ -26,6 +28,7 @@ import { ROLE_LABELS } from "@/lib/constants";
 
 const LEAD_TABS = [
   { href: "/leads", label: "All Leads", icon: Users },
+  { href: "/leads/board", label: "Board", icon: SquareKanban },
   { href: "/leads/followups", label: "Follow-ups", icon: Clock },
 ];
 
@@ -35,6 +38,7 @@ const REPORTS_TAB = { href: "/leads/reports", label: "Reports", icon: BarChart3 
 const CUSTOMER_TABS = [
   { href: "/customers", label: "All Customers", icon: UserCheck },
   { href: "/customers/projects", label: "Projects", icon: TrendingUp },
+  { href: "/customers/completed", label: "Completed", icon: CircleCheckBig },
 ];
 
 /** Shown only to holders of payments.view — mirrors the page's layout guard. */

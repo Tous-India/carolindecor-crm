@@ -6,6 +6,8 @@ import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { EmptyState } from "@/components/EmptyState";
 import { LeadDetailModal } from "@/components/leads/LeadDetailModal";
 import { RecordDeepLink } from "@/components/RecordDeepLink";
+import { FilterDeepLink } from "@/components/FilterDeepLink";
+import { STUCK_AFTER_DAYS } from "@/lib/attention";
 import { LeadsTable } from "@/components/leads/LeadsTable";
 import { AddLeadModal } from "@/components/leads/AddLeadModal";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
@@ -180,6 +182,14 @@ export default function FollowUpsPage() {
         })}
       </div>
 
+      {(window === "stuck" || window === "nodate") && (
+        <p className="text-sm text-ink-secondary">
+          {window === "stuck"
+            ? `Open leads not contacted or updated for more than ${STUCK_AFTER_DAYS} days, longest wait first.`
+            : "Open leads with no follow-up date."}
+        </p>
+      )}
+
       {showSkeleton ? (
         <TableSkeleton rows={5} columns={7} />
       ) : loadFailed ? (
@@ -287,6 +297,14 @@ export default function FollowUpsPage() {
           bouncing to the full list loses the window tabs and the counts that
           make the next call obvious. */}
       <RecordDeepLink param="lead" onOpen={setViewLeadId} />
+      {/* /leads/followups?window=stuck, from the dashboard. */}
+      <FilterDeepLink
+        param="window"
+        onApply={(value) => {
+          const wanted = FOLLOW_UP_WINDOWS.find((w) => w === value);
+          if (wanted) setWindow(wanted);
+        }}
+      />
 
       <LeadDetailModal
         leadId={viewLeadId}

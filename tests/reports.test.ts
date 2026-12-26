@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { computeForecast, computeReport, type ReportLead } from "@/lib/reports";
+import { financialYear } from "@/lib/financialYear";
+import { computeLeadMetrics } from "@/lib/leadMetrics";
+import { stuckFilter } from "@/lib/attention";
+
+let n = 0;
+const lead = (x: Partial<ReportLead>): ReportLead => ({ _id: `l${++n}`, stage: "New", createdAt: "2026-05-10T06:00:00Z", source: "Website", ...x });
+const day = (d: string) => new Date(`${d}T00:00:00Z`);
+
+describe("sales report", () => {
+  const march = lead({ enquiryDate: "2026-03-05", stage: "Won", wonAt: "2026-06-10T08:00:00Z", city: "Sonipat", quotationValue: 400000, finalDealValue: 390000, owner: "u1" });
+  const lost = lead({ enquiryDate: "2026-06-02", stage: "Lost", lostReason: "Competitor", city: "Other", cityOther: "Jind", quotationValue: 100000.1 });
+  const open = lead({ enquiryDate: "2026-06-03", quotationValue: 200000.2, city: "Sonipat", owner: "u1" });
+  const became = lead({ enquiryDate: "2026-06-04", stage: "Contacted" });
+  const spam = lead({ isSpam: true, enquiryDate: "2026-06-04", quotationValue: 999 });
+  const leads = [march, lost, open, became, spam];
+  const conversions = new Map([[String(became._id), { at: "2026-07-01T00:00:00Z", finalDealValue: 110000 }]]);
+  const receipts = [
+    { amount: 70000.1, on: "2026-06-15", city: "Sonipat", source: "Website", owner: "u1" },
+    { amount: 0.2, on: "2026-07-15", city: "Sonipat", source: "Website", owner: "u1" },
+  ];
+  const run = (from?: string, to?: string) =>
+    computeReport({ leads, conversions, receipts, from: from ? day(from) : null, to: to ? day(to) : null, ownerNames: new Map([["u1", "Asha"]]) });
+
+  it("agrees with the Dashboard when no dates are chosen", () => {
+    const r = run();
+    const m = computeLeadMetrics(leads, conversions.keys());
+    expect([r.total.leads, r.open, r.total.won, r.total.lost, r.total.conversion]).toEqual([m.all, m.open, m.won, m.lost, m.conversionRate]);
+    expect(r.total.received).toBe(70000.3);
+    expect(r.averageDealSize).toBe(250000);
+  });
+  it("counts a lead where it enquired and a win where it was won", () => {
+    const months = Object.fromEntries(run().groups.month.map((m) => [m.label, m]));
+    expect(months["Mar 2026"]).toMatchObject({ leads: 1, won: 0, conversion: 100, finalDealValue: 0 });
+    expect(months["Jun 2026"]).toMatchObject({ leads: 3, won: 1, lost: 1, conversion: 33.3, finalDealValue: 390000, received: 70000.1, quotationValue: 300000.3 });
+    expect(months["Jul 2026"]).toMatchObject({ leads: 0, won: 1, conversion: null, finalDealValue: 110000, received: 0.2 });
+  });
+  it("includes both ends of the chosen dates and nothing else", () => {
+    expect(run("2026-06-02", "2026-06-10").total).toMatchObject({ leads: 3, won: 1, lost: 1, received: 0 });
+    expect(run("2026-06-03", "2026-06-09").total).toMatchObject({ leads: 2, won: 0, lost: 0 });
+  });
+  it("groups by city, salesperson and lost reason", () => {
+    const { groups } = run();
+    expect(groups.city.find((c) => c.label === "Jind")).toMatchObject({ leads: 1, lost: 1 });
+    expect(groups.city.find((c) => c.label === "Not recorded")).toMatchObject({ leads: 1, won: 1 });
+    expect(groups.owner.find((o) => o.label === "Asha")).toMatchObject({ leads: 2, won: 1, received: 70000.3 });
+    expect(groups.lostReason).toHaveLength(1);
+    expect(groups.lostReason[0]).toMatchObject({ label: "Competitor", lost: 1, quotationValue: 100000.1 });
+  });
+  it("makes every grouping add up to the total", () => {
+    const { groups, total } = run();
+    for (const g of ["month", "city", "source", "owner"] as const)
+      for (const k of ["leads", "won", "lost", "finalDealValue", "received"] as const)
+        expect(Math.round(groups[g].reduce((s, r) => s + r[k], 0) * 100)).toBe(Math.round(total[k] * 100));
+  });
+  it("never invents a date or a value for an old win", () => {
+    const old = computeReport({ leads: [lead({ stage: "Won" })], conversions: new Map(), receipts: [] });
+    expect(old).toMatchObject({ wonWithoutDate: 1, wonWithoutValue: 1, averageDealSize: null });
+    expect(old.groups.month.find((m) => m.key === "Not recorded")?.won).toBe(1);
+    expect(computeReport({ leads: [lead({ stage: "Won" })], conversions: new Map(), receipts: [], from: day("2000-01-01") }).total.won).toBe(0);
+  });
+  it("uses Indian days for a lead with only a created time", () => {
+    const late = lead({ createdAt: "2026-05-31T19:00:00Z" });
+    expect(computeReport({ leads: [late], conversions: new Map(), receipts: [] }).groups.month[0].label).toBe("Jun 2026");
+  });
+});
+
+describe("weighted forecast", () => {
+  it("uses the agreed percentages, open leads only, and leaves Measurement out", () => {
+    const at = (stage: string, quotationValue: number | null = 100000) => lead({ stage, quotationValue });
+    const converted = at("Negotiation");
+    const f = computeForecast(
+      [at("New"), at("Contacted"), at("In Designing"), at("Site Visit"), at("Quotation Sent"), at("Negotiation"), at("On Hold"), at("Measurement"), at("Won"), at("Lost"), at("New", null), converted],
+      new Set([String(converted._id)])
+    );
+    expect(f.total).toBe(5000 + 10000 + 20000 + 30000 + 50000 + 70000 + 10000);
+    expect(f.undecided).toEqual(["Measurement"]);
+    expect(f.withoutValue).toBe(1);
+  });
+});
+
+it("puts a day in its Indian financial year", () => {
+  expect([
+    "2026-03-31", "2026-04-01", "2027-03-31", "2099-12-01", "2026-03-31T18:30:00Z",
+  ].map(financialYear)).toEqual(["2025-26", "2026-27", "2026-27", "2099-00", "2026-27"]);
+});
+
+it("calls a lead stuck only after more than seven days without contact or change", () => {
+  const f = stuckFilter(new Date("2026-12-26T10:00:00Z"));
+  expect(f.updatedAt.$lt.toISOString()).toBe("2026-12-19T10:00:00.000Z");
+  expect(f.lastContactedAt.$not.$gte).toEqual(f.updatedAt.$lt);
+  expect(f.stage.$nin).toEqual(["Won", "Lost"]);
+});

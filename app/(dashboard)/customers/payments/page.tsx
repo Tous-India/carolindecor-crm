@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
+import { FilterDeepLink } from "@/components/FilterDeepLink";
 import { LoadError } from "@/components/LoadError";
 import { RefreshBar, Skeleton, TableSkeleton } from "@/components/Skeleton";
 import { SelectField, toOptions } from "@/components/SelectField";
@@ -23,12 +24,6 @@ const sum = (rows: PaymentRow[], pick: (r: PaymentRow) => number) =>
 export default function PaymentsPage() {
   const boundedRef = useBoundedTableHeight();
   const [filter, setFilter] = useState("");
-  // ?show=overdue is where the dashboard points. Read after mount: the
-  // server doesn't see it.
-  useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("show");
-    if (wanted === "overdue") queueMicrotask(() => setFilter("Overdue"));
-  }, []);
   const { data, isRefreshing, showSkeleton, loadFailed, hasLoaded, refresh } = useCachedResource<PaymentRow[]>(
     "payments:all",
     (signal) => fetchJson("/api/payments", signal).then((d) => d.rows),
@@ -42,6 +37,11 @@ export default function PaymentsPage() {
   return (
     <div className="space-y-4">
       <RefreshBar active={isRefreshing && !showSkeleton} />
+      {/* /customers/payments?show=Overdue, from the dashboard. */}
+      <FilterDeepLink
+        param="show"
+        onApply={(value) => setFilter(FILTERS.find((f) => f === value) ?? "")}
+      />
       <h1 className="font-heading text-xl font-semibold text-ink">Payments</h1>
 
       <dl className="grid grid-cols-2 gap-4 rounded-brand border border-ink/5 bg-white p-4 shadow-sm sm:grid-cols-4">

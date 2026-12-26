@@ -11,8 +11,11 @@ import type { QueryFilter } from "mongoose";
 import type { LeadDoc } from "@/models/Lead";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { NOT_SPAM } from "@/lib/spamFilter";
+import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
 
 function rangeToFilter(window: FollowUpWindow) {
+  if (window === "nodate") return NO_FOLLOW_UP_FILTER;
+  if (window === "stuck") return stuckFilter();
   const { gte, lt } = followUpRange(window);
   return {
     nextFollowUpDate: {
@@ -32,7 +35,8 @@ function rangeToFilter(window: FollowUpWindow) {
  * count derived from a client-side slice of an unfiltered list would drift
  * the moment the list is paginated or capped.
  *
- * Every stage is included. Won leads used to be excluded because they had
+ * Every stage is included, except under No date and Stuck, which are about
+ * open leads only. Won leads used to be excluded because they had
  * become customers and left the pipeline; "Won" is now a label with no side
  * effects, so a Won lead with a follow-up date still has a follow-up worth
  * surfacing.
@@ -62,7 +66,8 @@ export async function GET(request: NextRequest) {
   const [leads, ...counts] = await Promise.all([
     Lead.find({ ...base, ...rangeToFilter(window) } as QueryFilter<LeadDoc>)
       // Hot first, then the page's own ordering within each group.
-      .sort({ isHot: -1, nextFollowUpDate: 1 })
+      // Stuck leads have waited longest at the top.
+      .sort(window === "stuck" ? { updatedAt: 1 } : { isHot: -1, nextFollowUpDate: 1 })
       .populate("owner", "name email")
       .lean(),
     ...FOLLOW_UP_WINDOWS.map((w) =>

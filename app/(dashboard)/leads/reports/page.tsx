@@ -1,28 +1,54 @@
 "use client";
 
-import { useCachedResource } from "@/lib/useCachedResource";
-import { fetchJson } from "@/lib/fetchJson";
-import { LoadError } from "@/components/LoadError";
-import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
+import { useMemo, useState } from "react";
 import {
-  BarChart,
   Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
 } from "recharts";
-import { STAGE_HEX, type Stage } from "@/lib/constants";
-import { EmptyState } from "@/components/EmptyState";
+import { Download } from "lucide-react";
 import { Card } from "@/components/Card";
+import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { EmptyState } from "@/components/EmptyState";
+import { LoadError } from "@/components/LoadError";
+import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
+import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { rangeParams, type RangeKey } from "@/lib/dateRange";
+import { formatCurrency } from "@/lib/format";
+import {
+  REPORT_GROUP_LABELS,
+  REPORT_GROUPS,
+  type computeForecast,
+  type ReportGroup,
+  type ReportRow,
+} from "@/lib/reports";
+import { STAGE_HEX, type Stage } from "@/lib/constants";
 
+/** `received` is null for someone who may not view payments: the column goes, not a 0. */
+type Row = Omit<ReportRow, "received"> & { received: number | null };
 type ReportData = {
-  totals: { all: number; open: number; won: number; lost: number; conversionRate: number };
+  totals: {
+    all: number;
+    open: number;
+    won: number;
+    lost: number;
+    conversionRate: number;
+    quotationValue: number;
+    finalDealValue: number;
+    received: number | null;
+    averageDealSize: number | null;
+    wonWithoutValue: number;
+    wonWithoutDate: number;
+  };
   byStage: { stage: Stage; count: number }[];
-  bySource: { source: string; count: number }[];
-  byOwner: { owner: string; count: number; won: number }[];
+  groups: Record<ReportGroup, Row[]>;
+  forecast: ReturnType<typeof computeForecast>;
 };
 
 function StatCard({
@@ -37,94 +63,298 @@ function StatCard({
   return (
     <Card pastel={pastel}>
       <p className="text-xs font-medium uppercase tracking-wide text-ink-secondary">{label}</p>
-      <p className="mt-1 font-mono text-2xl font-semibold text-ink">{value}</p>
+      <p className="mt-1 break-words font-mono text-lg font-semibold text-ink sm:text-xl">{value}</p>
     </Card>
   );
 }
 
+const percentText = (value: number | null) => (value === null ? "-" : `${value.toFixed(1)}%`);
+const th = "px-3 py-2 font-medium text-ink-secondary";
+const num = "px-3 py-2 text-right font-mono";
+const panel = "rounded-brand border border-ink/5 bg-white shadow-sm";
+
 /**
- * Lead reports.
- *
- * The figures are counted on the server by the same function as the
- * Dashboard (lib/leadMetrics), so the two always agree. This page used to
- * reuse the All Leads list, which hides Won and converted leads by design —
- * so it showed fewer leads than the Dashboard and could never show a win.
+ * Sales reports. Every figure is worked out on the server (lib/reports) and
+ * covers only what the viewer may see. With no dates chosen, the counts are
+ * the Dashboard's.
  */
 export default function ReportsPage() {
+  const [range, setRange] = useState<RangeKey>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [group, setGroup] = useState<ReportGroup>("month");
+
+  const query = useMemo(() => {
+    const { from, to } = rangeParams(range, customFrom, customTo);
+    const params = new URLSearchParams();
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    return params.toString();
+  }, [range, customFrom, customTo]);
+
   const { data, isRefreshing, showSkeleton, refresh } = useCachedResource<ReportData | null>(
-    "reports:leads",
-    (signal) => fetchJson("/api/reports/leads", signal),
+    `reports:leads:${query}`,
+    (signal) => fetchJson(`/api/reports/leads?${query}`, signal),
     null
   );
 
-  if (showSkeleton) return <TableSkeleton rows={6} columns={4} />;
-  if (!data) return <LoadError what="reports" onRetry={refresh} />;
-  const { totals, byStage, bySource, byOwner } = data;
-  if (totals.all === 0) {
-    return <EmptyState title="No data yet" description="Add leads to see reports here." />;
-  }
+  return (
+    <div className="space-y-5">
+      <RefreshBar active={isRefreshing && !showSkeleton} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-heading text-xl font-semibold text-ink">Reports</h1>
+        <a
+          href={`/api/reports/leads?${query}${query ? "&" : ""}format=xlsx`}
+          className="inline-flex h-9 items-center gap-1.5 rounded-brand border border-ink/10 bg-white px-3 text-sm font-medium text-ink shadow-sm hover:bg-sidebar"
+        >
+          <Download size={14} />
+          Export to Excel
+        </a>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <DateRangeFilter
+          value={range}
+          onChange={setRange}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomFromChange={setCustomFrom}
+          onCustomToChange={setCustomTo}
+        />
+      </div>
+
+      {showSkeleton ? (
+        <TableSkeleton rows={6} columns={4} />
+      ) : !data ? (
+        <LoadError what="reports" onRetry={refresh} />
+      ) : (
+        <ReportBody data={data} group={group} onGroup={setGroup} filtered={!!query} />
+      )}
+    </div>
+  );
+}
+
+function ReportBody({
+  data,
+  group,
+  onGroup,
+  filtered,
+}: {
+  data: ReportData;
+  group: ReportGroup;
+  onGroup: (group: ReportGroup) => void;
+  filtered: boolean;
+}) {
+  const { totals, forecast } = data;
+  const nothing = totals.all === 0 && totals.won === 0 && !totals.received;
 
   return (
-    <div className="space-y-6">
-      <RefreshBar active={isRefreshing && !showSkeleton} />
-      <h1 className="font-heading text-xl font-semibold text-ink">Reports</h1>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <StatCard label="All Leads" value={String(totals.all)} pastel="sky" />
-        <StatCard label="Open" value={String(totals.open)} pastel="butter" />
-        <StatCard label="Won" value={String(totals.won)} pastel="mint" />
-        <StatCard label="Lost" value={String(totals.lost)} pastel="blush" />
-        <StatCard label="Conversion" value={`${totals.conversionRate.toFixed(1)}%`} pastel="peach" />
-      </div>
-      <p className="text-xs text-ink-secondary">
-        Won includes every lead converted to a customer. Conversion is Won divided by all leads.
-        Spam is not counted.
-      </p>
+    <>
+      {nothing ? (
+        <EmptyState
+          title={filtered ? "Nothing in this period" : "No data yet"}
+          description={filtered ? "Try a wider date range." : "Add leads to see reports here."}
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+            <StatCard label="Leads" value={String(totals.all)} pastel="sky" />
+            <StatCard label="Open" value={String(totals.open)} pastel="butter" />
+            <StatCard label="Won" value={String(totals.won)} pastel="mint" />
+            <StatCard label="Lost" value={String(totals.lost)} pastel="blush" />
+            <StatCard label="Conversion" value={percentText(totals.conversionRate)} pastel="peach" />
+            <StatCard label="Quotation value" value={formatCurrency(totals.quotationValue)} pastel="sky" />
+            <StatCard label="Final deal value" value={formatCurrency(totals.finalDealValue)} pastel="mint" />
+            {totals.received !== null && (
+              <StatCard label="Amount received" value={formatCurrency(totals.received)} pastel="butter" />
+            )}
+            <StatCard
+              label="Average deal size"
+              value={totals.averageDealSize === null ? "-" : formatCurrency(totals.averageDealSize)}
+              pastel="peach"
+            />
+          </div>
 
-      <div className="rounded-brand border border-ink/5 bg-white p-4 shadow-sm">
-        <h2 className="mb-4 font-heading text-sm font-semibold text-ink">Leads by Stage</h2>
-        <ResponsiveContainer width="100%" height={280}>
-          <BarChart data={byStage}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E7E6E3" />
-            <XAxis dataKey="stage" tick={{ fontSize: 11 }} interval={0} angle={-15} textAnchor="end" height={60} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-            <Tooltip />
-            <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-              {byStage.map((entry) => (
-                <Cell key={entry.stage} fill={STAGE_HEX[entry.stage]} />
+          <p className="text-xs text-ink-secondary">
+            Leads, lost and quotation value count by enquiry date. Won and deal value count by the date won, and
+            amount received by the date paid. Conversion is how many of the period&apos;s leads have been won so
+            far. Converted customers count as won; spam is left out.
+            {totals.wonWithoutValue > 0 &&
+              ` ${totals.wonWithoutValue} won lead${totals.wonWithoutValue === 1 ? " has" : "s have"} no deal value and ${totals.wonWithoutValue === 1 ? "is" : "are"} not in the average.`}
+            {totals.wonWithoutDate > 0 &&
+              ` ${totals.wonWithoutDate} won lead${totals.wonWithoutDate === 1 ? " has" : "s have"} no date won, so ${totals.wonWithoutDate === 1 ? "it shows" : "they show"} only under All Time.`}
+          </p>
+
+          <div className={`${panel} p-4`}>
+            <div className="pipeline-scroll flex gap-2 overflow-x-auto pb-3" role="group" aria-label="Group by">
+              {REPORT_GROUPS.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  aria-pressed={g === group}
+                  onClick={() => onGroup(g)}
+                  className={`shrink-0 whitespace-nowrap rounded-brand px-3.5 py-1.5 text-sm font-medium ${
+                    g === group
+                      ? "gradient-primary border border-transparent"
+                      : "border border-ink/10 bg-white text-ink-secondary hover:bg-sidebar/40"
+                  }`}
+                >
+                  By {REPORT_GROUP_LABELS[g].toLowerCase()}
+                </button>
               ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+            </div>
+            <GroupTable group={group} rows={data.groups[group]} totals={totals} />
+          </div>
+        </>
+      )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-brand border border-ink/5 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 font-heading text-sm font-semibold text-ink">Leads by Source</h2>
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={bySource}>
+      <Forecast forecast={forecast} />
+
+      {totals.all > 0 && (
+        <div className={`${panel} p-4`}>
+          <h2 className="mb-4 font-heading text-sm font-semibold text-ink">Leads by Stage</h2>
+          <ResponsiveContainer width="100%" height={280}>
+            <BarChart data={data.byStage}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E7E6E3" />
-              <XAxis dataKey="source" tick={{ fontSize: 11 }} interval={0} angle={-15} textAnchor="end" height={60} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+              <XAxis dataKey="stage" tick={{ fontSize: 11 }} interval={0} angle={-30} textAnchor="end" height={80} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} width={32} />
               <Tooltip />
-              <Bar dataKey="count" fill="#EBD285" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="count" name="Leads" radius={[4, 4, 0, 0]}>
+                {data.byStage.map((entry) => (
+                  <Cell key={entry.stage} fill={STAGE_HEX[entry.stage]} />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
+      )}
+    </>
+  );
+}
 
-        <div className="rounded-brand border border-ink/5 bg-white p-4 shadow-sm">
-          <h2 className="mb-4 font-heading text-sm font-semibold text-ink">Leads by Owner</h2>
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={byOwner} layout="vertical">
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E7E6E3" />
-              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
-              <YAxis type="category" dataKey="owner" tick={{ fontSize: 12 }} width={100} />
-              <Tooltip />
-              <Bar dataKey="count" name="Leads" fill="#EBD285" radius={[0, 4, 4, 0]} />
-              <Bar dataKey="won" name="Won" fill="#2F6B4F" radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+function GroupTable({ group, rows, totals }: { group: ReportGroup; rows: Row[]; totals: ReportData["totals"] }) {
+  if (rows.length === 0) {
+    return (
+      <p className="py-4 text-sm text-ink-secondary">
+        {group === "lostReason" ? "No lost leads in this period." : "Nothing to show."}
+      </p>
+    );
+  }
+  // Won, deal value and money received say nothing about a lost lead.
+  if (group === "lostReason") {
+    return (
+      <div className="overflow-x-auto">
+        <table className="min-w-full divide-y divide-ink/5 whitespace-nowrap text-sm">
+          <thead>
+            <tr>
+              <th className={`${th} text-left`}>Lost reason</th>
+              <th className={`${th} text-right`}>Lost</th>
+              <th className={`${th} text-right`}>Share of lost</th>
+              <th className={`${th} text-right`}>Quotation value</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ink/5">
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <td className="px-3 py-2 text-ink">{r.label}</td>
+                <td className={num}>{r.lost}</td>
+                <td className={num}>{percentText(Math.round((r.lost / totals.lost) * 1000) / 10)}</td>
+                <td className={num}>{formatCurrency(r.quotationValue)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
+    );
+  }
+  const money = totals.received !== null;
+  return (
+    <div className="overflow-x-auto">
+      <table className="min-w-full divide-y divide-ink/5 whitespace-nowrap text-sm">
+        <thead>
+          <tr>
+            <th className={`${th} text-left`}>{REPORT_GROUP_LABELS[group]}</th>
+            <th className={`${th} text-right`}>Leads</th>
+            <th className={`${th} text-right`}>Won</th>
+            <th className={`${th} text-right`}>Lost</th>
+            <th className={`${th} text-right`}>Conversion</th>
+            <th className={`${th} text-right`}>Quotation value</th>
+            <th className={`${th} text-right`}>Final deal value</th>
+            {money && <th className={`${th} text-right`}>Received</th>}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-ink/5">
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <td className="px-3 py-2 text-ink">{r.label}</td>
+              <td className={num}>{r.leads}</td>
+              <td className={num}>{r.won}</td>
+              <td className={num}>{r.lost}</td>
+              <td className={num}>{percentText(r.conversion)}</td>
+              <td className={num}>{formatCurrency(r.quotationValue)}</td>
+              <td className={num}>{formatCurrency(r.finalDealValue)}</td>
+              {money && <td className={num}>{formatCurrency(r.received ?? 0)}</td>}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-ink/10 font-semibold text-ink">
+            <td className="px-3 py-2">Total</td>
+            <td className={num}>{totals.all}</td>
+            <td className={num}>{totals.won}</td>
+            <td className={num}>{totals.lost}</td>
+            <td className={num}>{percentText(totals.all ? totals.conversionRate : null)}</td>
+            <td className={num}>{formatCurrency(totals.quotationValue)}</td>
+            <td className={num}>{formatCurrency(totals.finalDealValue)}</td>
+            {money && <td className={num}>{formatCurrency(totals.received ?? 0)}</td>}
+          </tr>
+        </tfoot>
+      </table>
     </div>
+  );
+}
+
+function Forecast({ forecast }: { forecast: ReportData["forecast"] }) {
+  return (
+    <section aria-label="Weighted forecast" className={`${panel} p-4`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-heading text-sm font-semibold text-ink">Weighted forecast</h2>
+        <p className="font-mono text-lg font-semibold text-ink">{formatCurrency(forecast.total)}</p>
+      </div>
+      <p className="mt-1 text-xs text-ink-secondary">
+        All open leads today, whatever dates are chosen above: quotation value × the chance of winning at that stage.
+        {forecast.withoutValue > 0 &&
+          ` ${forecast.withoutValue} open lead${forecast.withoutValue === 1 ? " has" : "s have"} no quotation value and add${forecast.withoutValue === 1 ? "s" : ""} nothing.`}
+      </p>
+      {forecast.undecided.length > 0 && (
+        <p className="mt-2 rounded-brand bg-butter px-3 py-2 text-xs text-ink">
+          {forecast.undecided.join(", ")} has no percentage set yet, so it is not in the total.
+        </p>
+      )}
+      <div className="mt-3 overflow-x-auto">
+        <table className="min-w-full divide-y divide-ink/5 whitespace-nowrap text-sm">
+          <thead>
+            <tr>
+              <th className={`${th} text-left`}>Stage</th>
+              <th className={`${th} text-right`}>Open leads</th>
+              <th className={`${th} text-right`}>Quotation value</th>
+              <th className={`${th} text-right`}>Chance</th>
+              <th className={`${th} text-right`}>Forecast</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ink/5">
+            {forecast.rows.map((r) => (
+              <tr key={r.stage}>
+                <td className="px-3 py-2 text-ink">{r.stage}</td>
+                <td className={num}>{r.leads}</td>
+                <td className={num}>{formatCurrency(r.value)}</td>
+                <td className={num}>{r.percent === null ? "Not set" : `${r.percent}%`}</td>
+                <td className={num}>{r.percent === null ? "-" : formatCurrency(r.weighted)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

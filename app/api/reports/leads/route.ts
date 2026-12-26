@@ -1,53 +1,74 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { User } from "@/models/User";
-import { getSessionUser, leadScopeFilter } from "@/lib/session";
+import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
-import { loadLeadMetrics } from "@/lib/leadMetrics.server";
-import { NO_OWNER_KEY } from "@/lib/leadMetrics";
-import { STAGES, UNASSIGNED_LABEL } from "@/lib/constants";
+import { loadReport } from "@/lib/reports.server";
+import { REPORT_GROUP_LABELS, REPORT_GROUPS, type ReportGroup, type ReportRow } from "@/lib/reports";
+import { parseDay } from "@/lib/recordFields";
+import { STAGES } from "@/lib/constants";
+import { buildXlsx, exportFilename, fileResponse, type Column } from "@/lib/exportFile";
 
 /**
- * Lead report figures.
+ * Sales report figures, on screen or as a spreadsheet (?format=xlsx).
  *
- * Counted on the server, by the same function as the Dashboard, so the two
- * agree. Reports used to reuse the All Leads list, which hides Won and
- * converted leads — so it could never show a win, and its conversion rate was
- * always 0%.
+ * Counted on the server, by the same stage rule as the Dashboard, so the two
+ * agree when no dates are chosen. Reports used to reuse the All Leads list,
+ * which hides Won and converted leads — so it could never show a win.
  *
  * Needs reports.view. Breadth follows leads.view_all like everywhere else:
- * without it, the report covers the member's own leads only.
+ * without it, the report covers the member's own leads only. Money received
+ * needs payments.view as well, on screen and in the file.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   const user = await getSessionUser();
   const denied = await requirePermission(user, "reports.view");
   if (denied) return denied;
 
+  const params = request.nextUrl.searchParams;
+  const from = parseDay(params.get("from"), "From date");
+  if (!from.ok) return NextResponse.json({ error: from.error }, { status: 400 });
+  const to = parseDay(params.get("to"), "To date");
+  if (!to.ok) return NextResponse.json({ error: to.error }, { status: 400 });
+
   await connectDB();
-  const metrics = await loadLeadMetrics(await leadScopeFilter(user!));
+  const { report, forecast, canSeePayments } = await loadReport(user!, { from: from.value, to: to.value });
 
-  const ownerIds = Object.keys(metrics.byOwner).filter((k) => k !== NO_OWNER_KEY);
-  const owners = ownerIds.length ? await User.find({ _id: { $in: ownerIds } }, "name").lean() : [];
-  const ownerNames = new Map(owners.map((o) => [String(o._id), o.name]));
+  if (params.get("format") === "xlsx") {
+    type Line = ReportRow & { group: ReportGroup };
+    const columns: Column<Line>[] = [
+      { header: "Grouped By", type: "text", value: (r) => REPORT_GROUP_LABELS[r.group] },
+      { header: "Name", type: "text", value: (r) => r.label },
+      { header: "Leads", type: "number", value: (r) => r.leads },
+      { header: "Won", type: "number", value: (r) => r.won },
+      { header: "Lost", type: "number", value: (r) => r.lost },
+      { header: "Conversion %", type: "number", value: (r) => r.conversion },
+      { header: "Quotation Value", type: "number", value: (r) => r.quotationValue },
+      { header: "Final Deal Value", type: "number", value: (r) => r.finalDealValue },
+      ...(canSeePayments
+        ? [{ header: "Amount Received", type: "number", value: (r) => r.received } as Column<Line>]
+        : []),
+    ];
+    const lines = REPORT_GROUPS.flatMap((group) => report.groups[group].map((r) => ({ ...r, group })));
+    return fileResponse(await buildXlsx(lines, columns, "Report"), exportFilename("report", "xlsx"), "xlsx");
+  }
 
+  const withMoney = (row: ReportRow) => ({ ...row, received: canSeePayments ? row.received : null });
   return NextResponse.json({
     totals: {
-      all: metrics.all,
-      open: metrics.open,
-      won: metrics.won,
-      lost: metrics.lost,
-      conversionRate: metrics.conversionRate,
+      all: report.total.leads,
+      open: report.open,
+      won: report.total.won,
+      lost: report.total.lost,
+      conversionRate: report.total.conversion ?? 0,
+      quotationValue: report.total.quotationValue,
+      finalDealValue: report.total.finalDealValue,
+      received: canSeePayments ? report.total.received : null,
+      averageDealSize: report.averageDealSize,
+      wonWithoutValue: report.wonWithoutValue,
+      wonWithoutDate: report.wonWithoutDate,
     },
-    byStage: STAGES.map((stage) => ({ stage, count: metrics.byStage[stage] ?? 0 })),
-    bySource: Object.entries(metrics.bySource)
-      .map(([source, count]) => ({ source, count }))
-      .sort((a, b) => b.count - a.count),
-    byOwner: Object.entries(metrics.byOwner)
-      .map(([id, { all, won }]) => ({
-        owner: id === NO_OWNER_KEY ? UNASSIGNED_LABEL : (ownerNames.get(id) ?? "Removed member"),
-        count: all,
-        won,
-      }))
-      .sort((a, b) => b.count - a.count),
+    byStage: STAGES.map((stage) => ({ stage, count: report.byStage[stage] })),
+    groups: Object.fromEntries(REPORT_GROUPS.map((g) => [g, report.groups[g].map(withMoney)])),
+    forecast,
   });
 }

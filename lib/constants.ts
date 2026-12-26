@@ -406,6 +406,22 @@ export const STAGE_HEX: Record<Stage, string> = {
   Lost: "#E6E5F0",
 };
 
+/**
+ * The chance of winning an open lead at each stage, for the weighted
+ * forecast. A stage missing here is left out of the total and named on the
+ * page rather than counted at a guess.
+ */
+export const STAGE_FORECAST_PERCENT: Partial<Record<Stage, number>> = {
+  New: 5,
+  Contacted: 10,
+  "In Designing": 20,
+  "Site Visit": 30,
+  "Quotation Sent": 50,
+  Negotiation: 70,
+  "On Hold": 10,
+  // Measurement: waiting for the owner's figure.
+};
+
 export const ACTIVITY_TYPES = ["call", "email", "note", "stage_change"] as const;
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
 

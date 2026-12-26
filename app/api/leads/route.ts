@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
+import { parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -70,6 +71,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: clientType.error }, { status: 400 });
   }
 
+  const site = parseSiteFields(body);
+  if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+  const enquiryDate = parsePastDay(body.enquiryDate, "Enquiry date");
+  if (!enquiryDate.ok) return NextResponse.json({ error: enquiryDate.error }, { status: 400 });
+
   // A known number is a warning, not a refusal. The form shows the matches
   // and resends with allowDuplicate once the user has seen them — so the
   // check can't be skipped by a client that never asks.
@@ -96,8 +102,10 @@ export async function POST(request: NextRequest) {
     email: body.email,
     clientType: clientType.value,
     interestedIn: body.interestedIn ?? [],
+    ...site.value,
     source: body.source,
     stage: "New",
+    enquiryDate: enquiryDate.value,
     owner,
     estimatedBudget: body.estimatedBudget,
     nextFollowUpDate: body.nextFollowUpDate,

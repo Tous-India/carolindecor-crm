@@ -1,5 +1,14 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
-import { CLIENT_TYPES, INTERESTED_IN_OPTIONS, SOURCES, SPAM_REASONS, STAGES } from "@/lib/constants";
+import {
+  CITIES,
+  CLIENT_TYPES,
+  INTERESTED_IN_OPTIONS,
+  LOST_REASONS,
+  SECTORS,
+  SOURCES,
+  SPAM_REASONS,
+  STAGES,
+} from "@/lib/constants";
 import { ActivitySchema } from "@/models/shared";
 import { normalisePhone } from "@/lib/phone";
 
@@ -18,6 +27,19 @@ const LeadSchema = new Schema(
     email: { type: String, trim: true, lowercase: true },
     clientType: { type: String, enum: CLIENT_TYPES },
     interestedIn: { type: [String], enum: INTERESTED_IN_OPTIONS, default: [] },
+    // Where the site is, and who sent them. All optional and all added after
+    // launch, so older records simply have none of them. The "Other" text is
+    // kept only while the matching list says Other — see lib/recordFields.
+    address: { type: String, trim: true },
+    sector: { type: String, enum: SECTORS },
+    sectorOther: { type: String, trim: true },
+    city: { type: String, enum: CITIES },
+    cityOther: { type: String, trim: true },
+    architect: { type: String, trim: true },
+    referredBy: { type: String, trim: true },
+    // Rupees. null means "not stated", which is never the same as 0.
+    quotationValue: { type: Number, default: null },
+    finalDealValue: { type: Number, default: null },
     source: { type: String, enum: SOURCES, required: true },
     stage: { type: String, enum: STAGES, default: "New" },
     // Set when the stage becomes "Lost", cleared when it moves out.
@@ -26,6 +48,18 @@ const LeadSchema = new Schema(
     // when it moves out. Won and deal value by month count from this, not
     // from when the enquiry arrived. See lib/leadStage.
     wonAt: { type: Date, default: null, index: true },
+    // Why it was lost. Required by lib/leadStage on entering Lost, NOT by the
+    // schema: leads lost before this existed have no reason and must still
+    // save. Kept if the lead is reopened, so only read it while Lost.
+    lostReason: { type: String, enum: LOST_REASONS },
+    lostNote: { type: String, trim: true },
+    // The day the client got in touch, when that isn't the day the record was
+    // typed in. No default: Mongoose applies defaults to OLD documents as it
+    // loads them, which would stamp today on every one. Read it through
+    // enquiryDateOf() in lib/recordFields, which falls back to createdAt.
+    enquiryDate: { type: Date, default: null, index: true },
+    // Set by a Connected call, or by hand.
+    lastContactedAt: { type: Date, default: null },
     // Nullable: removing a team member unassigns their records rather than
     // blocking the removal, so "no owner" is a real state a lead can be in.
     // It is deliberately visible rather than quiet — see the Unassigned
@@ -73,6 +107,7 @@ const LeadSchema = new Schema(
 
 LeadSchema.index({ stage: 1 });
 LeadSchema.index({ source: 1 });
+LeadSchema.index({ city: 1 });
 
 // Keeps phoneNormalized in step with phone on every create and save —
 // manual add, edit, import, website intake. Runs on validate rather than

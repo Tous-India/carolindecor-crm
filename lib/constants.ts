@@ -33,6 +33,7 @@ export const INTERESTED_IN_KITCHENS = [
   "U-Shaped Kitchen",
   "Straight-Line Kitchen",
   "Custom / G-Shape Kitchen",
+  "Kitchen (layout not decided)",
 ] as const;
 
 export const INTERESTED_IN_WARDROBES = [
@@ -146,6 +147,14 @@ export const PROJECT_STATUS_HEX: Record<ProjectStatus, string> = {
   "On Hold": "#E6E5F0",
 };
 
+/**
+ * Where an enquiry came from.
+ *
+ * The client's sheet says "Reference", "Architect" and "Repeat". Those are
+ * "Referral", "Architect / Designer" and "Existing Client" here, not extra
+ * entries: two names for one source would split every report in half.
+ * SOURCE_ALIASES is what lets an import read the sheet's words.
+ */
 export const SOURCES = [
   "Referral",
   "Website",
@@ -156,9 +165,78 @@ export const SOURCES = [
   "Builder",
   "Exhibition",
   "Existing Client",
+  "Site Scanning Team",
+  "Digital",
+  "BNI",
   "Other",
 ] as const;
 export type Source = (typeof SOURCES)[number];
+
+/** The sheet's names for sources that already exist here, in lower case. */
+export const SOURCE_ALIASES: Record<string, Source> = {
+  reference: "Referral",
+  architect: "Architect / Designer",
+  repeat: "Existing Client",
+};
+
+/** The localities the team works in. "Others" comes with a free-text name. */
+export const SECTORS = [
+  "Sector 7",
+  "Sector 8",
+  "Sector 12",
+  "Sector 13",
+  "Sector 14",
+  "Sector 15",
+  "Sector 23",
+  "Village",
+  "Rangoli Greens",
+  "Ansal City",
+  "Omaxe City",
+  "Mapsko City",
+  "Tulip White Lily Sec 7",
+  "White Lily Sec 27",
+  "Colony",
+  "Shri Ram Society",
+  "Parsavnath",
+  "Model Town",
+  "TDI City",
+  "Others",
+] as const;
+export type Sector = (typeof SECTORS)[number];
+export const SECTOR_OTHER: Sector = "Others";
+
+/** "Other" comes with a free-text name. */
+export const CITIES = [
+  "Sonipat",
+  "Panipat",
+  "Gohana",
+  "Kundli",
+  "Delhi",
+  "Gurugram",
+  "Noida",
+  "Rohtak",
+  "Karnal",
+  "UP",
+  "Other",
+] as const;
+export type City = (typeof CITIES)[number];
+export const CITY_OTHER: City = "Other";
+
+/** Why a lead was lost. Required on entering Lost; "Other" needs a note. */
+export const LOST_REASONS = [
+  "Out of Budget",
+  "Delay in Approach",
+  "Fake Lead",
+  "Low Budget",
+  "Location Not in Reach",
+  "No Requirement",
+  "Competitor",
+  "No Response",
+  "Carpenter",
+  "Other",
+] as const;
+export type LostReason = (typeof LOST_REASONS)[number];
+export const LOST_REASON_OTHER: LostReason = "Other";
 
 /**
  * Why a lead sits in the Spam view.
@@ -187,13 +265,21 @@ export const SPAM_REASON_LABELS: Record<SpamReason, string> = {
  * Each step is a real milestone in a modular kitchen sale rather than a
  * generic CRM stage: nothing can be quoted before the site is measured, and
  * the measurement only happens after someone has been out to look at it.
+ *
+ * "On Hold" is a pause, not an ending: a lead on hold still counts as open.
+ *
+ * Entering Won needs a final deal value and entering Lost needs a reason —
+ * see checkStageChange in lib/leadStage, which every path goes through.
  */
 export const STAGES = [
   "New",
   "Contacted",
   "Site Visit",
   "Measurement",
+  "In Designing",
   "Quotation Sent",
+  "Negotiation",
+  "On Hold",
   "Won",
   "Lost",
 ] as const;
@@ -247,7 +333,10 @@ export const STAGE_COLORS: Record<Stage, string> = {
   Contacted: "bg-butter text-ink ring-ink/10",
   "Site Visit": "bg-peach text-ink ring-ink/10",
   Measurement: "bg-blush text-ink ring-ink/10",
+  "In Designing": "bg-[#E4DDFB] text-ink ring-ink/10",
   "Quotation Sent": "bg-mint text-ink ring-ink/10",
+  Negotiation: "bg-[#CFEDF2] text-ink ring-ink/10",
+  "On Hold": "bg-[#EFE8DC] text-ink ring-ink/10",
   Won: "bg-success/20 text-success ring-success/20",
   Lost: "bg-neutral-pastel text-ink-secondary ring-ink/10",
 };
@@ -258,7 +347,10 @@ export const STAGE_BG: Record<Stage, string> = {
   Contacted: "bg-butter",
   "Site Visit": "bg-peach",
   Measurement: "bg-blush",
+  "In Designing": "bg-[#E4DDFB]",
   "Quotation Sent": "bg-mint",
+  Negotiation: "bg-[#CFEDF2]",
+  "On Hold": "bg-[#EFE8DC]",
   Won: "bg-success/20",
   Lost: "bg-neutral-pastel",
 };
@@ -270,7 +362,10 @@ export const STAGE_HEX: Record<Stage, string> = {
   Contacted: "#FFF3D6",
   "Site Visit": "#FFE3D1",
   Measurement: "#FCE1EC",
+  "In Designing": "#E4DDFB",
   "Quotation Sent": "#D7F5E9",
+  Negotiation: "#CFEDF2",
+  "On Hold": "#EFE8DC",
   Won: "#2F6B4F",
   Lost: "#E6E5F0",
 };

@@ -33,9 +33,18 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
 
   const stage = params.get("stage");
   if (stage) filter.stage = stage;
-  for (const key of ["source", "clientType", "interestedIn"] as const) {
+  for (const key of ["source", "clientType", "interestedIn", "city", "sector"] as const) {
     const value = params.get(key);
     if (value) filter[key] = value;
+  }
+
+  // A reopened lead keeps its old reason (see lib/leadStage), so the reason
+  // only counts on a lead that is Lost now.
+  const lostReason = params.get("lostReason");
+  if (lostReason) {
+    filter.lostReason = lostReason;
+    if (!stage) filter.stage = "Lost";
+    else if (stage !== "Lost") andInto(filter, { stage: "Lost" });
   }
 
   // Filtering by owner is only meaningful for someone who can see other
@@ -62,7 +71,7 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
   // The Spam view skips this too: a spam lead can't be converted or won.
   if (view === "list" && !q) {
     Object.assign(filter, await excludeConverted(filter));
-    if (!stage) filter.stage = { $ne: "Won" };
+    if (!stage && !lostReason) filter.stage = { $ne: "Won" };
   }
 
   return filter;
@@ -78,6 +87,10 @@ export async function buildCustomerListFilter(user: SessionUser, params: URLSear
   // on an array as "contains".
   const interestedIn = params.get("interestedIn");
   if (interestedIn) filter.interestedIn = interestedIn;
+  for (const key of ["city", "sector"] as const) {
+    const value = params.get(key);
+    if (value) filter[key] = value;
+  }
 
   if (await hasPermission(user, "customers.view_all")) {
     const owner = params.get("owner");

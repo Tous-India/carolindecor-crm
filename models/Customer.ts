@@ -1,5 +1,5 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
-import { CLIENT_TYPES, INTERESTED_IN_OPTIONS } from "@/lib/constants";
+import { CITIES, CLIENT_TYPES, INTERESTED_IN_OPTIONS, SECTORS } from "@/lib/constants";
 import { ActivitySchema } from "@/models/shared";
 import { normalisePhone } from "@/lib/phone";
 
@@ -19,6 +19,20 @@ const CustomerSchema = new Schema(
     // one from the other: a stated interest and a raised request are
     // different things, and conversion deliberately does not create requests.
     interestedIn: { type: [String], enum: INTERESTED_IN_OPTIONS, default: [] },
+    // Where the site is, and who sent them. Carried over on conversion.
+    // All optional and all added after
+    // launch, so older records simply have none of them. The "Other" text is
+    // kept only while the matching list says Other — see lib/recordFields.
+    address: { type: String, trim: true },
+    sector: { type: String, enum: SECTORS },
+    sectorOther: { type: String, trim: true },
+    city: { type: String, enum: CITIES },
+    cityOther: { type: String, trim: true },
+    architect: { type: String, trim: true },
+    referredBy: { type: String, trim: true },
+    // Rupees. null means "not stated", which is never the same as 0.
+    quotationValue: { type: Number, default: null },
+    finalDealValue: { type: Number, default: null },
     // Nullable — a customer can be created directly, without a prior lead.
     convertedFromLead: { type: Schema.Types.ObjectId, ref: "Lead", default: null },
     // Nullable for the same reason as Lead.owner — removing a team member

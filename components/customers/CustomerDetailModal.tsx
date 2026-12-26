@@ -26,6 +26,11 @@ import { buildCustomerActions } from "@/lib/recordActions";
 import type { CustomerClient, ProjectClient, OwnerRef, ServiceRequestClient } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import { DetailField as Field, SiteDetails } from "@/components/SiteFields";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { LoadError } from "@/components/LoadError";
+import { Skeleton } from "@/components/Skeleton";
+import { fetchJson } from "@/lib/fetchJson";
 
 const SR_STATUS_STYLES: Record<ServiceRequestStatus, string> = {
   Open: "bg-sky text-ink",
@@ -33,15 +38,6 @@ const SR_STATUS_STYLES: Record<ServiceRequestStatus, string> = {
   Completed: "bg-mint text-ink",
   Cancelled: "bg-neutral-pastel text-ink-secondary",
 };
-
-function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div>
-      <p className="text-xs text-ink-secondary">{label}</p>
-      <p className={`text-ink ${mono ? "font-mono" : ""}`}>{value}</p>
-    </div>
-  );
-}
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -79,7 +75,12 @@ export function CustomerDetailModal({
   const [customer, setCustomer] = useState<CustomerClient | null>(null);
   const [projects, setProjects] = useState<ProjectClient[]>([]);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestClient[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Projects and service requests load separately from the record. Until they
+  // have, "none yet" would be a guess.
+  const [relatedState, setRelatedState] = useState<"loading" | "loaded" | "failed">("loading");
+  // Bumped by Retry to run the load again.
+  const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   // See LeadDetailModal for why the call logger lives inside this modal.
@@ -94,14 +95,36 @@ export function CustomerDetailModal({
   const [srForm, setSrForm] = useState(EMPTY_SR);
   const [savingSr, setSavingSr] = useState(false);
 
-  const loadRelated = useCallback(async (id: string) => {
-    const [invRes, srRes] = await Promise.all([
-      fetch(`/api/projects?customer=${id}`).then((r) => r.json()),
-      fetch(`/api/service-requests?customer=${id}`).then((r) => r.json()),
-    ]);
-    setProjects(invRes.projects ?? []);
-    setServiceRequests(srRes.serviceRequests ?? []);
-  }, []);
+  const loadRelated = useCallback(
+    (id: string, signal?: AbortSignal) =>
+      Promise.all([
+        fetchJson(`/api/projects?customer=${id}`, signal),
+        fetchJson(`/api/service-requests?customer=${id}`, signal),
+      ])
+        .then(([invRes, srRes]) => {
+          setProjects(invRes.projects ?? []);
+          setServiceRequests(srRes.serviceRequests ?? []);
+          setRelatedState("loaded");
+        })
+        .catch(() => {
+          // A failed re-read keeps the rows already on screen.
+          if (!signal?.aborted) setRelatedState((s) => (s === "loaded" ? s : "failed"));
+        }),
+    []
+  );
+
+  // Start clean for each customer — see LeadDetailModal.
+  const [shownId, setShownId] = useState(customerId);
+  if (shownId !== customerId) {
+    setShownId(customerId);
+    setCustomer(null);
+    setProjects([]);
+    setServiceRequests([]);
+    setRelatedState("loading");
+    setLoadFailed(false);
+    setShowInvForm(false);
+    setShowSrForm(false);
+  }
 
   // A project changed from the Projects table while this modal is open —
   // possible via a deep link, and certain once two tabs are involved. Only
@@ -113,26 +136,48 @@ export function CustomerDetailModal({
   }, [customerId, loadRelated]);
 
   useEffect(() => {
-    if (!customerId) {
-      setCustomer(null);
-      setProjects([]);
-      setServiceRequests([]);
-      setShowInvForm(false);
-      setShowSrForm(false);
-      return;
-    }
-    setLoading(true);
-    fetch(`/api/customers/${customerId}`)
-      .then((res) => res.json())
-      .then((data) => setCustomer(data.customer ?? null))
-      .finally(() => setLoading(false));
-    loadRelated(customerId);
-  }, [customerId, loadRelated]);
+    if (!customerId) return;
+    const abort = new AbortController();
+    fetchJson(`/api/customers/${customerId}`, abort.signal)
+      .then((data) => setCustomer(data.customer))
+      .catch(() => {
+        if (!abort.signal.aborted) setLoadFailed(true);
+      });
+    void loadRelated(customerId, abort.signal);
+    return () => abort.abort();
+  }, [customerId, loadRelated, attempt]);
 
+  /** Re-reads the record in place, keeping what is on screen if it fails. */
   async function refreshCustomer() {
     if (!customerId) return;
-    const data = await fetch(`/api/customers/${customerId}`).then((r) => r.json());
-    setCustomer(data.customer ?? null);
+    await fetchJson(`/api/customers/${customerId}`)
+      .then((data) => setCustomer(data.customer))
+      .catch(() => {});
+  }
+
+  function retry() {
+    setLoadFailed(false);
+    setRelatedState("loading");
+    setAttempt((n) => n + 1);
+  }
+
+  /** The body of a section that has no rows to show yet. */
+  function relatedPlaceholder(what: string) {
+    if (relatedState === "failed") {
+      return (
+        <div className="mt-2">
+          <LoadError what={what} onRetry={retry} />
+        </div>
+      );
+    }
+    if (relatedState === "loading") {
+      return (
+        <div role="status" aria-label={`Loading ${what}`} className="mt-2">
+          <Skeleton className="h-12 w-full" />
+        </div>
+      );
+    }
+    return <p className="mt-2 text-sm text-ink-secondary">No {what} yet.</p>;
   }
 
   /** One list, rendered as icons below md and labelled above — see the lead
@@ -316,10 +361,19 @@ export function CustomerDetailModal({
                 transition={{ duration: 0.15 }}
                 className={`${MODAL_PANEL} md:w-[92vw] md:max-w-[680px] md:max-h-[85vh]`}
               >
-                {loading || !customer ? (
-                  <div className="p-6">
+                {!customer ? (
+                  <div className="space-y-3 p-6">
                     <Dialog.Title className="sr-only">Customer details</Dialog.Title>
-                    <p className="text-sm text-ink-secondary">Loading...</p>
+                    {loadFailed ? (
+                      <LoadError what="this customer" onRetry={retry} />
+                    ) : (
+                      <div role="status" aria-label="Loading customer" className="space-y-3">
+                        <Skeleton className="h-6 w-40" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-3/4" />
+                        <Skeleton className="h-24 w-full" />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -367,7 +421,20 @@ export function CustomerDetailModal({
 
                     <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
                       <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                        <Field label="Phone" value={customer.phone} mono />
+                        <Field
+                          label="Phone"
+                          mono
+                          value={
+                            <span className="flex flex-wrap items-center gap-2">
+                              {customer.phone}
+                              <WhatsAppButton
+                                kind="customers"
+                                record={customer}
+                                onLogged={() => void refreshCustomer()}
+                              />
+                            </span>
+                          }
+                        />
                         <Field label="Email" value={customer.email || "-"} />
                         <Field label="Client Type" value={customer.clientType ?? "-"} />
                         <Field label="Owner" value={(customer.owner as OwnerRef)?.name ?? "-"} />
@@ -380,6 +447,7 @@ export function CustomerDetailModal({
                           label="Source"
                           value={customer.convertedFromLead ? "Converted from lead" : "Direct"}
                         />
+                        <SiteDetails record={customer} />
                       </div>
 
                       {/* Same slot as the Lead detail modal: after the field
@@ -477,7 +545,7 @@ export function CustomerDetailModal({
                         )}
 
                         {projects.length === 0 ? (
-                          <p className="mt-2 text-sm text-ink-secondary">No projects yet.</p>
+                          relatedPlaceholder("projects")
                         ) : (
                           <ul className="mt-2 divide-y divide-ink/5 rounded-brand border border-ink/10">
                             {projects.map((inv) => (
@@ -585,7 +653,7 @@ export function CustomerDetailModal({
                         )}
 
                         {serviceRequests.length === 0 ? (
-                          <p className="mt-2 text-sm text-ink-secondary">No service requests yet.</p>
+                          relatedPlaceholder("service requests")
                         ) : (
                           <ul className="mt-2 divide-y divide-ink/5 rounded-brand border border-ink/10">
                             {serviceRequests.map((sr) => (

@@ -14,6 +14,8 @@ import type { LeadClient, OwnerRef, TeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { OwnerQuickSelect } from "@/components/OwnerQuickSelect";
+import { useCanEditRecord } from "@/components/WhatsAppButton";
+import { openWhatsApp } from "@/lib/whatsapp";
 
 /**
  * Project potential is optional, and "not stated" is different from
@@ -36,6 +38,7 @@ export function LeadsTable({
   onDelete,
   onStageChange,
   onStageConverted,
+  onStageError,
   onConvert,
   onViewCustomer,
   rowClassName,
@@ -61,6 +64,8 @@ export function LeadsTable({
   onStageChange: (updated: LeadClient) => void;
   /** Fired when an inline stage change to Converted auto-created a Customer. */
   onStageConverted?: (customerId: string) => void;
+  /** An inline stage change was refused or failed. */
+  onStageError?: (message: string) => void;
   onConvert?: (lead: LeadClient) => void;
   onViewCustomer?: (customerId: string) => void;
   rowClassName?: (lead: LeadClient) => string;
@@ -83,6 +88,7 @@ export function LeadsTable({
     onToggleAll: () => void;
   };
 }) {
+  const canEdit = useCanEditRecord("leads");
   const boundedRef = useBoundedTableHeight({ group: "record-lists" });
 
   /** Shared with the detail modal's action bar — see lib/recordActions. */
@@ -94,6 +100,7 @@ export function LeadsTable({
       onEdit,
       onDelete,
       onLogCall,
+      onWhatsApp: canEdit(lead) ? (l) => void openWhatsApp("leads", l) : undefined,
       onToggleHot: (l) => void toggleHot(l, onHotChanged ?? onStageChange),
       onConvert,
       onViewCustomer,
@@ -253,7 +260,7 @@ export function LeadsTable({
                 </td>
                 {showStageColumn && (
                   <td className="w-px whitespace-nowrap px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                    <StageQuickSelect lead={lead} onChanged={onStageChange} onConverted={onStageConverted} />
+                    <StageQuickSelect lead={lead} onChanged={onStageChange} onConverted={onStageConverted} onError={onStageError} />
                   </td>
                 )}
                 <td className="w-px whitespace-nowrap px-4 py-2.5 text-ink-secondary">

@@ -233,6 +233,7 @@ export default function FollowUpsPage() {
             refresh();
             setToast("Follow-up date updated");
           }}
+          onStageError={(text) => setToast({ text, tone: "danger" })}
           onStageConverted={() => {
             refresh();
             setToast("Lead converted — customer record created. Moved to Customers.");

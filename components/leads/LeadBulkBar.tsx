@@ -9,10 +9,11 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { describeBulkResult, type BulkResult } from "@/components/useBulkSelection";
 import { FILTERABLE_STAGES, STAGE_HEX } from "@/lib/constants";
+import { useStageOutcome } from "@/components/leads/StageOutcomeDialog";
 import type { TeamMember } from "@/lib/types";
 
 type Operation =
-  | { type: "stage"; stage: string }
+  | { type: "stage"; stage: string; lostReason?: string; lostNote?: string }
   | { type: "owner"; owner: string }
   | { type: "followUpDate"; date: string | null }
   | { type: "hot"; isHot: boolean }
@@ -32,6 +33,7 @@ export function LeadBulkBar({
   onDone: (message: string, tone?: "danger") => void;
 }) {
   const confirm = useConfirm();
+  const askOutcome = useStageOutcome();
   const { can } = usePermissions();
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
@@ -58,6 +60,28 @@ export function LeadBulkBar({
     setStage("");
     setOwner("");
     setDate("");
+  }
+
+  // One reason fits a batch of lost leads; one deal value can't fit a batch
+  // of won ones, so Won asks nothing and the server skips any without a value.
+  async function handleStage(next: string) {
+    setStage(next);
+    if (!next) return;
+    let outcome = {};
+    if (next === "Lost") {
+      const n = selectedIds.length;
+      const answer = await askOutcome({
+        stage: "Lost",
+        title: `Mark ${n} lead${n === 1 ? "" : "s"} as Lost`,
+        message: n === 1 ? undefined : "The same reason is saved on each of them.",
+      });
+      if (!answer) {
+        setStage("");
+        return;
+      }
+      outcome = answer;
+    }
+    await run({ type: "stage", stage: next, ...outcome }, "updated");
   }
 
   async function handleDelete() {
@@ -109,10 +133,7 @@ export function LeadBulkBar({
           meaningful action, and Radix reserves the empty value anyway. */}
       <SelectField
         value={stage}
-        onValueChange={(v) => {
-          setStage(v);
-          if (v) void run({ type: "stage", stage: v }, "updated");
-        }}
+        onValueChange={(v) => void handleStage(v)}
         disabled={busy}
         ariaLabel="Change stage"
         placeholder="Stage"

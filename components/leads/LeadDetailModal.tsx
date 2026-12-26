@@ -20,15 +20,13 @@ import { MODAL_PANEL } from "@/lib/modalCard";
 import { setLeadSpam } from "@/components/leads/spamActions";
 import { DuplicateMatchList } from "@/components/DuplicateWarning";
 import { SPAM_REASON_LABELS } from "@/lib/constants";
-
-function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div>
-      <p className="text-xs text-ink-secondary">{label}</p>
-      <p className={`text-ink ${mono ? "font-mono" : ""}`}>{value}</p>
-    </div>
-  );
-}
+import { DetailField as Field, SiteDetails } from "@/components/SiteFields";
+import { useStageOutcome } from "@/components/leads/StageOutcomeDialog";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { LoadError } from "@/components/LoadError";
+import { Skeleton } from "@/components/Skeleton";
+import { enquiryDateOf } from "@/lib/recordFields";
+import { fetchJson } from "@/lib/fetchJson";
 
 export function LeadDetailModal({
   leadId,
@@ -48,8 +46,11 @@ export function LeadDetailModal({
 }) {
   const { can } = usePermissions();
   const confirm = useConfirm();
+  const askOutcome = useStageOutcome();
   const [lead, setLead] = useState<LeadClient | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Bumped by Retry to run the load again.
+  const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState("");
   // Rendered inside this modal rather than lifted to the page: portalling it
   // from here puts it after the detail dialog in the DOM, so it paints above
@@ -59,18 +60,34 @@ export function LeadDetailModal({
   const [editing, setEditing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!leadId) {
-      setLead(null);
-      return;
-    }
-    setLoading(true);
+  // Start clean for each lead. Done while rendering, not in an effect, so the
+  // previous lead is never on screen under the new one's name.
+  const [shownId, setShownId] = useState(leadId);
+  if (shownId !== leadId) {
+    setShownId(leadId);
+    setLead(null);
+    setLoadFailed(false);
     setActionError(null);
-    fetch(`/api/leads/${leadId}`)
-      .then((res) => res.json())
-      .then((data) => setLead(data.lead ?? null))
-      .finally(() => setLoading(false));
-  }, [leadId]);
+  }
+
+  useEffect(() => {
+    if (!leadId) return;
+    const abort = new AbortController();
+    fetchJson(`/api/leads/${leadId}`, abort.signal)
+      .then((data) => setLead(data.lead))
+      .catch(() => {
+        if (!abort.signal.aborted) setLoadFailed(true);
+      });
+    return () => abort.abort();
+  }, [leadId, attempt]);
+
+  /** Re-reads the record in place, keeping what is on screen if it fails. */
+  async function reload() {
+    if (!leadId) return;
+    await fetchJson(`/api/leads/${leadId}`)
+      .then((data) => setLead(data.lead))
+      .catch(() => {});
+  }
 
   /**
    * Convert, in place.
@@ -83,21 +100,31 @@ export function LeadDetailModal({
    */
   async function handleConvert() {
     if (!lead) return;
-    const ok = await confirm({
+    const outcome = await askOutcome({
+      stage: "Won",
       title: `Convert "${lead.name}" to a customer?`,
       message: "The lead is kept as a historical record and its stage is set to Won.",
       confirmLabel: "Convert",
+      finalDealValue: lead.finalDealValue,
     });
-    if (!ok) return;
+    if (!outcome) return;
 
-    const res = await fetch(`/api/leads/${lead._id}/convert`, { method: "POST" });
+    setActionError(null);
+    const res = await fetch(`/api/leads/${lead._id}/convert`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(outcome),
+    });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok && res.status !== 409) return;
+    // A 409 with a customer means it was converted elsewhere; any other
+    // refusal has a reason worth showing.
+    if (!res.ok && !data.customerId) {
+      setActionError(data.error ?? "Couldn't convert this lead. Please try again.");
+      return;
+    }
 
-    const fresh = await fetch(`/api/leads/${lead._id}`).then((r) => r.json());
-    setLead(fresh.lead ?? lead);
+    await reload();
     onChanged?.();
-    void data;
   }
 
   async function handleDelete() {
@@ -216,10 +243,25 @@ export function LeadDetailModal({
                 transition={{ duration: 0.15 }}
                 className={`${MODAL_PANEL} md:w-[92vw] md:max-w-[640px] md:max-h-[85vh]`}
               >
-                {loading || !lead ? (
-                  <div className="p-6">
+                {!lead ? (
+                  <div className="space-y-3 p-6">
                     <Dialog.Title className="sr-only">Lead details</Dialog.Title>
-                    <p className="text-sm text-ink-secondary">Loading...</p>
+                    {loadFailed ? (
+                      <LoadError
+                        what="this lead"
+                        onRetry={() => {
+                          setLoadFailed(false);
+                          setAttempt((n) => n + 1);
+                        }}
+                      />
+                    ) : (
+                      <div role="status" aria-label="Loading lead" className="space-y-3">
+                        <Skeleton className="h-6 w-40" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-3/4" />
+                        <Skeleton className="h-24 w-full" />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -295,7 +337,20 @@ export function LeadDetailModal({
                         </div>
                       )}
                       <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                        <Field label="Phone" value={lead.phone} mono />
+                        <Field
+                          label="Phone"
+                          mono
+                          value={
+                            <span className="flex flex-wrap items-center gap-2">
+                              {lead.phone}
+                              <WhatsAppButton
+                                kind="leads"
+                                record={lead}
+                                onLogged={() => void reload()}
+                              />
+                            </span>
+                          }
+                        />
                         <Field label="Email" value={lead.email || "-"} />
                         <Field label="Source" value={lead.source} />
                         <Field label="Client Type" value={lead.clientType ?? "-"} />
@@ -319,10 +374,30 @@ export function LeadDetailModal({
                         />
                         <Field label="Owner" value={(lead.owner as OwnerRef)?.name ?? "-"} />
                         <Field
+                          label="Enquiry Date"
+                          value={formatDate(enquiryDateOf(lead))}
+                          mono
+                        />
+                        <Field
+                          label="Last Contacted"
+                          value={formatDate(lead.lastContactedAt)}
+                          mono
+                        />
+                        <Field
                           label="Created"
                           value={formatDate(lead.createdAt)}
                           mono
                         />
+                        <SiteDetails record={lead} />
+                        {lead.stage === "Lost" && (
+                          <Field
+                            label="Lost Reason"
+                            value={
+                              [lead.lostReason, lead.lostNote].filter(Boolean).join(" — ") || "-"
+                            }
+                            wide
+                          />
+                        )}
                       </div>
 
                       <div>

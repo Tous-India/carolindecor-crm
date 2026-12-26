@@ -1,6 +1,7 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
+import { moneyChangeNotes, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -11,7 +12,7 @@ import { formatDateUTC } from "@/lib/formatDate";
 import { User } from "@/models/User";
 import { findDuplicatesForUser, resolveDuplicateOf } from "@/lib/duplicates.server";
 import { normalisePhone } from "@/lib/phone";
-import { stageChangeText, stageTimestamps } from "@/lib/leadStage";
+import { checkStageChange, stageChangeText, stageTimestamps } from "@/lib/leadStage";
 import { recordDeletions } from "@/lib/audit";
 
 export async function GET(
@@ -78,6 +79,39 @@ export async function PATCH(
     body.clientType = clientType.value;
   }
 
+  const site = parseSiteFields(body, lead);
+  if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+
+  const dates: { enquiryDate?: Date | null; lastContactedAt?: Date | null } = {};
+  for (const [key, label] of [
+    ["enquiryDate", "Enquiry date"],
+    ["lastContactedAt", "Last contacted date"],
+  ] as const) {
+    if (!(key in body)) continue;
+    const parsed = parsePastDay(body[key], label);
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    // The form sends the day back on every save. The same day again must not
+    // wipe the time a logged call recorded.
+    const stored = lead[key] ? lead[key].toISOString().slice(0, 10) : null;
+    if ((parsed.value?.toISOString().slice(0, 10) ?? null) !== stored) dates[key] = parsed.value;
+  }
+
+  // Changing the stage never creates a Customer: that is only ever the
+  // explicit Convert action. The link is needed here because a converted
+  // lead counts as Won whatever its stage says.
+  const existing = await Customer.findOne({ convertedFromLead: lead._id }, "_id");
+
+  const stageCheck = checkStageChange({
+    previous: lead.stage,
+    next: "stage" in body ? body.stage : (lead.stage ?? "New"),
+    given: body,
+    stored: { lostReason: lead.lostReason, finalDealValue: lead.finalDealValue },
+    isConverted: !!existing,
+  });
+  if (!stageCheck.ok) {
+    return NextResponse.json({ error: stageCheck.error, needs: stageCheck.needs }, { status: 400 });
+  }
+
   // Only when the number actually changes. The form always sends `phone`,
   // and re-warning about the same match on every save would teach people to
   // click through the warning without reading it.
@@ -128,6 +162,10 @@ export async function PATCH(
     }
   }
 
+  const previousMoney = { quotationValue: lead.quotationValue, finalDealValue: lead.finalDealValue };
+  const previousLost = { reason: lead.lostReason, note: lead.lostNote };
+  Object.assign(lead, site.value, dates, stageCheck.set);
+
   // null, not "null". An unassigned lead has no owner, and String(null) gives
   // the literal string "null", which Mongoose then tries to cast to an
   // ObjectId in the findById below — a 500 on exactly the record the picker
@@ -166,6 +204,24 @@ export async function PATCH(
     });
   }
 
+  for (const text of moneyChangeNotes(previousMoney, lead)) {
+    lead.activityLog.push({ type: "note", text, date: new Date(), by: user.id });
+  }
+  const { lostReason, lostNote } = stageCheck.set;
+  if (
+    lostReason &&
+    (previousStage !== "Lost" ||
+      lostReason !== previousLost.reason ||
+      (lostNote || "") !== (previousLost.note || ""))
+  ) {
+    lead.activityLog.push({
+      type: "note",
+      text: `Lost reason: ${lostReason}${lostNote ? ` — ${lostNote}` : ""}`,
+      date: new Date(),
+      by: user.id,
+    });
+  }
+
   if ("isHot" in body && !!lead.isHot !== previousIsHot) {
     lead.activityLog.push({
       type: "note",
@@ -195,17 +251,9 @@ export async function PATCH(
   }
 
 
-  // Changing the stage has NO side effects. "Won" used to auto-create a
-  // Customer from here; it doesn't any more. It is a label like every other
-  // stage, and the explicit Convert action (POST /api/leads/[id]/convert) is
-  // the only thing that creates a Customer.
-  //
-  // The lookup below stays: a lead may already be linked to a customer from
-  // an earlier conversion, and the UI needs that to render the "view linked
-  // customer" action instead of "convert".
-  let conversion: { customerId: string; created: boolean } | null = null;
-  const existing = await Customer.findOne({ convertedFromLead: lead._id }, "_id");
-  if (existing) conversion = { customerId: String(existing._id), created: false };
+  // The UI needs an earlier conversion to render "view linked customer"
+  // instead of "convert".
+  const conversion = existing ? { customerId: String(existing._id), created: false } : null;
 
   // lostAt / wonAt follow the stage — see lib/leadStage. A converted lead
   // keeps its win date even if its stage is edited afterwards.

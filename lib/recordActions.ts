@@ -2,6 +2,7 @@ import {
   ExternalLink,
   Eye,
   Flame,
+  MessageCircle,
   Pencil,
   Phone,
   ShieldAlert,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import type { RowAction } from "@/components/RowActionsMenu";
 import type { CustomerClient, LeadClient } from "@/lib/types";
+import { whatsappUrl } from "@/lib/whatsapp";
 
 /**
  * The action list for a lead or a customer, in one place.
@@ -35,6 +37,7 @@ export function buildLeadActions({
   onEdit,
   onDelete,
   onLogCall,
+  onWhatsApp,
   onToggleHot,
   onConvert,
   onViewCustomer,
@@ -47,6 +50,8 @@ export function buildLeadActions({
   onEdit: (lead: LeadClient) => void;
   onDelete: (lead: LeadClient) => void;
   onLogCall?: (lead: LeadClient) => void;
+  /** Dropped for a number WhatsApp can't open. */
+  onWhatsApp?: (lead: LeadClient) => void;
   onToggleHot: (lead: LeadClient) => void;
   onConvert?: (lead: LeadClient) => void;
   onViewCustomer?: (customerId: string) => void;
@@ -72,6 +77,15 @@ export function buildLeadActions({
 
   if (onLogCall) {
     items.push({ key: "call", label: "Log call", icon: Phone, onSelect: () => onLogCall(lead) });
+  }
+
+  if (onWhatsApp && whatsappUrl(lead.phone)) {
+    items.push({
+      key: "whatsapp",
+      label: "WhatsApp",
+      icon: MessageCircle,
+      onSelect: () => onWhatsApp(lead),
+    });
   }
 
   // A spam lead can't be converted (the server refuses) — it has to be put
@@ -125,6 +139,7 @@ export function buildCustomerActions({
   onEdit,
   onDelete,
   onLogCall,
+  onWhatsApp,
 }: {
   customer: CustomerClient;
   canDelete: boolean;
@@ -132,6 +147,8 @@ export function buildCustomerActions({
   onEdit: (customer: CustomerClient) => void;
   onDelete: (customer: CustomerClient) => void;
   onLogCall?: (customer: CustomerClient) => void;
+  /** Dropped for a number WhatsApp can't open. */
+  onWhatsApp?: (customer: CustomerClient) => void;
 }): RowAction[] {
   const items: RowAction[] = [];
 
@@ -147,6 +164,15 @@ export function buildCustomerActions({
       label: "Log call",
       icon: Phone,
       onSelect: () => onLogCall(customer),
+    });
+  }
+
+  if (onWhatsApp && whatsappUrl(customer.phone)) {
+    items.push({
+      key: "whatsapp",
+      label: "WhatsApp",
+      icon: MessageCircle,
+      onSelect: () => onWhatsApp(customer),
     });
   }
 

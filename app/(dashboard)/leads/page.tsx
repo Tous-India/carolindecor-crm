@@ -16,12 +16,16 @@ import { CustomerDetailModal } from "@/components/customers/CustomerDetailModal"
 import { Toast, type ToastMessage } from "@/components/Toast";
 import { CallLogModal, type CallLogTarget } from "@/components/CallLogModal";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { useStageOutcome } from "@/components/leads/StageOutcomeDialog";
 import { LeadBulkBar } from "@/components/leads/LeadBulkBar";
 import { useBulkSelection } from "@/components/useBulkSelection";
 import {
+  CITIES,
   CLIENT_TYPES,
   FILTERABLE_STAGES,
   INTERESTED_IN_OPTIONS,
+  LOST_REASONS,
+  SECTORS,
   SOURCES,
   UNASSIGNED_LABEL,
   UNASSIGNED_OWNER,
@@ -49,6 +53,9 @@ const EMPTY_FILTERS = {
   source: "",
   clientType: "",
   interestedIn: "",
+  city: "",
+  sector: "",
+  lostReason: "",
   owner: "",
 };
 
@@ -64,6 +71,7 @@ export default function AllLeadsPage() {
   const canExport = canViewAll || can("leads.create");
 
   const confirm = useConfirm();
+  const askOutcome = useStageOutcome();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
@@ -246,15 +254,20 @@ export default function AllLeadsPage() {
   }
 
   async function handleConvert(lead: LeadClient) {
-    const ok = await confirm({
+    const outcome = await askOutcome({
+      stage: "Won",
       title: `Convert "${lead.name}" to a customer?`,
-      message:
-        "The lead is kept as a historical record and its stage is set to Won.",
+      message: "The lead is kept as a historical record and its stage is set to Won.",
       confirmLabel: "Convert",
+      finalDealValue: lead.finalDealValue,
     });
-    if (!ok) return;
+    if (!outcome) return;
 
-    const res = await fetch(`/api/leads/${lead._id}/convert`, { method: "POST" });
+    const res = await fetch(`/api/leads/${lead._id}/convert`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(outcome),
+    });
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
@@ -484,6 +497,33 @@ export default function AllLeadsPage() {
             triggerClassName={filterTrigger}
           />
         </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by city"
+            value={filters.city}
+            onValueChange={(v) => updateFilter("city", v)}
+            options={toOptions(CITIES, "All cities")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by sector or society"
+            value={filters.sector}
+            onValueChange={(v) => updateFilter("sector", v)}
+            options={toOptions(SECTORS, "All sectors / societies")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by lost reason"
+            value={filters.lostReason}
+            onValueChange={(v) => updateFilter("lostReason", v)}
+            options={toOptions(LOST_REASONS, "Any lost reason")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
         {canViewAll && (
           <div className={filterWidth}>
             <SelectField
@@ -587,6 +627,7 @@ export default function AllLeadsPage() {
                   refresh();
                   setToast("Lead converted — customer record created. Moved to Customers.");
                 }}
+                onStageError={(text) => setToast({ text, tone: "danger" })}
                 onConvert={handleConvert}
                 onViewCustomer={setViewCustomerId}
               />
@@ -663,6 +704,42 @@ export default function AllLeadsPage() {
                           value={draftFilters.interestedIn}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, interestedIn: v }))}
                           options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">City</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="City"
+                          value={draftFilters.city}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, city: v }))}
+                          options={toOptions(CITIES, "All cities")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Sector / Society</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Sector / Society"
+                          value={draftFilters.sector}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, sector: v }))}
+                          options={toOptions(SECTORS, "All sectors / societies")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Lost Reason</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Lost Reason"
+                          value={draftFilters.lostReason}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, lostReason: v }))}
+                          options={toOptions(LOST_REASONS, "Any lost reason")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>

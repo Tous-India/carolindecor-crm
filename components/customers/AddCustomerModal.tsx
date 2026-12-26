@@ -13,6 +13,7 @@ import { MODAL_PANEL } from "@/lib/modalCard";
 import { DuplicateWarning, FormFooterMessages } from "@/components/DuplicateWarning";
 import type { DuplicateMatch } from "@/lib/duplicates";
 import { InterestedInPicker } from "@/components/InterestedInPicker";
+import { EMPTY_SITE_FORM, SiteFieldInputs, siteFormFrom } from "@/components/SiteFields";
 
 const EMPTY_FORM = {
   name: "",
@@ -21,6 +22,7 @@ const EMPTY_FORM = {
   clientType: "" as ClientType | "",
   interestedIn: [] as string[],
   owner: "",
+  ...EMPTY_SITE_FORM,
 };
 
 function formFromCustomer(customer: CustomerClient) {
@@ -32,6 +34,7 @@ function formFromCustomer(customer: CustomerClient) {
     interestedIn: (customer.interestedIn ?? []) as string[],
     owner:
       typeof customer.owner === "string" ? customer.owner : (customer.owner as OwnerRef)?._id ?? "",
+    ...siteFormFrom(customer),
   };
 }
 
@@ -253,6 +256,11 @@ export function AddCustomerModal({
                           />
                         </div>
                       </div>
+                      <SiteFieldInputs
+                        idPrefix="customer"
+                        form={form}
+                        onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+                      />
                       {isAdmin && (
                         <div>
                           <label className={labelClass}>Owner</label>

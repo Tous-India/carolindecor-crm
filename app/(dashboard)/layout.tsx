@@ -9,6 +9,7 @@ import { PageTransition } from "@/components/PageTransition";
 import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
 import { PermissionsProvider } from "@/components/permissions/PermissionsProvider";
 import { ConfirmDialogProvider } from "@/components/ConfirmDialog";
+import { StageOutcomeProvider } from "@/components/leads/StageOutcomeDialog";
 
 export default async function DashboardLayout({
   children,
@@ -24,6 +25,7 @@ export default async function DashboardLayout({
     <AuthSessionProvider session={session}>
       <PermissionsProvider permissions={[...getUserPermissions(session.user)]}>
         <ConfirmDialogProvider>
+          <StageOutcomeProvider>
           <NotificationsProvider>
             <div className="flex min-h-screen">
               <Sidebar />
@@ -33,6 +35,7 @@ export default async function DashboardLayout({
               </main>
             </div>
           </NotificationsProvider>
+          </StageOutcomeProvider>
         </ConfirmDialogProvider>
       </PermissionsProvider>
     </AuthSessionProvider>

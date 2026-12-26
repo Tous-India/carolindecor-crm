@@ -42,6 +42,18 @@ export async function convertLeadToCustomer(
     // island kitchen is a note from the sales conversation, not an order
     // placed and not work raised against anything installed.
     interestedIn: lead.interestedIn ?? [],
+    // Where the site is, who sent them and what was agreed. The deal value is
+    // a record of the sale, not an order: it never creates a Project and is
+    // not part of the customer's total project value.
+    address: lead.address,
+    sector: lead.sector,
+    sectorOther: lead.sectorOther,
+    city: lead.city,
+    cityOther: lead.cityOther,
+    architect: lead.architect,
+    referredBy: lead.referredBy,
+    quotationValue: lead.quotationValue,
+    finalDealValue: lead.finalDealValue,
     convertedFromLead: lead._id,
     // Ownership follows the lead, so a Sales Executive converting their own
     // lead ends up owning the resulting customer.

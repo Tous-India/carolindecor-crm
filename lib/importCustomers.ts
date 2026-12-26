@@ -1,6 +1,8 @@
 import "server-only";
 import { CLIENT_TYPES } from "@/lib/constants";
 import { clean, listOptions, pick, type RowError } from "@/lib/spreadsheet";
+import type { SiteFieldValues } from "@/lib/recordFields";
+import { readSiteColumns, SITE_HEADERS, SITE_TEMPLATE_EXAMPLE } from "@/lib/siteColumns";
 
 /**
  * Validation for the customer importer.
@@ -23,9 +25,10 @@ export const CUSTOMER_IMPORT_HEADERS = [
   "Email",
   "Client Type",
   "Owner",
+  ...SITE_HEADERS,
 ] as const;
 
-export type ParsedCustomerRow = {
+export type ParsedCustomerRow = SiteFieldValues & {
   /** 1-based row number as the user sees it in their spreadsheet. */
   row: number;
   name: string;
@@ -59,7 +62,11 @@ export function validateCustomerRows(raw: Record<string, unknown>[]): {
       });
     }
 
+    const site = readSiteColumns(r);
+    if (!site.ok) return errors.push({ row, message: site.error });
+
     valid.push({
+      ...site.value,
       row,
       name,
       phone,
@@ -79,4 +86,5 @@ export const CUSTOMER_TEMPLATE_EXAMPLE: Record<string, string> = {
   Email: "anita@example.com",
   "Client Type": CLIENT_TYPES[0],
   Owner: "",
+  ...SITE_TEMPLATE_EXAMPLE,
 };

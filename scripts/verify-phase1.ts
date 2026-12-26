@@ -435,11 +435,11 @@ async function main() {
 
     // --- 6. Logging ----------------------------------------------------------
     console.log("6. Stage and deletion logging");
-    const bu = await api(sExec, "/api/leads/bulk-update", { method: "POST", body: JSON.stringify({ ids: [String(newLead._id)], operation: { type: "stage", stage: "Lost" } }) });
+    const bu = await api(sExec, "/api/leads/bulk-update", { method: "POST", body: JSON.stringify({ ids: [String(newLead._id)], operation: { type: "stage", stage: "Lost", lostReason: "Competitor" } }) });
     const afterBulk = await Lead.findById(newLead._id, "stage lostAt activityLog").lean();
     check("bulk stage change applies", bu.status === 200 && afterBulk?.stage === "Lost" && !!afterBulk?.lostAt, { status: bu.status, stage: afterBulk?.stage });
-    check("bulk stage change is logged per lead", (afterBulk?.activityLog ?? []).some((a) => a.text === "Stage changed from New to Lost (bulk update)"), afterBulk?.activityLog?.map((a) => a.text));
-    const toWon = await api(sExec, `/api/leads/${newLead._id}`, { method: "PATCH", body: JSON.stringify({ stage: "Won" }) });
+    check("bulk stage change is logged per lead", (afterBulk?.activityLog ?? []).some((a) => a.text === "Stage changed from New to Lost (bulk update) — Competitor"), afterBulk?.activityLog?.map((a) => a.text));
+    const toWon = await api(sExec, `/api/leads/${newLead._id}`, { method: "PATCH", body: JSON.stringify({ stage: "Won", finalDealValue: 100000 }) });
     const won = await Lead.findById(newLead._id, "wonAt lostAt").lean();
     check("moving to Won sets wonAt and clears lostAt", toWon.status === 200 && !!won?.wonAt && won?.lostAt === null, won);
 
@@ -472,7 +472,7 @@ async function main() {
       return !!l && l.stage === "New" && !l.isHot && !l.nextFollowUpDate && String(l.owner) === String(other._id);
     };
 
-    const b1 = await bulkLead(sExec, { type: "stage", stage: "Lost" });
+    const b1 = await bulkLead(sExec, { type: "stage", stage: "Lost", lostReason: "Competitor" });
     check("exec: bulk stage on someone else's lead is skipped", b1.status === 200 && b1.body.skipped === 1 && b1.body.changed === 0, b1.body);
     const b2 = await bulkLead(sExec, { type: "hot", isHot: true });
     const b3 = await bulkLead(sExec, { type: "followUpDate", date: new Date().toISOString() });
@@ -481,7 +481,7 @@ async function main() {
     check("exec: bulk reassign refused (no team.reassign)", b4.status === 403, b4.status);
     const b5 = await bulkLead(sExec, { type: "delete" });
     check("exec: bulk lead delete refused (no leads.delete)", b5.status === 403, b5.status);
-    const b6 = await bulkLead(sViewer, { type: "stage", stage: "Lost" });
+    const b6 = await bulkLead(sViewer, { type: "stage", stage: "Lost", lostReason: "Competitor" });
     const b7 = await bulkLead(sViewer, { type: "delete" });
     check("view_all without edit_any: bulk stage and delete on others' leads skipped", b6.body.skipped === 1 && b7.body.skipped === 1 && b7.body.changed === 0, { b6: b6.body, b7: b7.body });
     check("…and the lead is exactly as it was", await otherUntouched());

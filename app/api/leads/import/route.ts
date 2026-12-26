@@ -6,7 +6,8 @@ import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { MAX_IMPORT_ROWS, type ParsedRow } from "@/lib/importLeads";
 import type { ClientType, InterestedIn, Source, Stage } from "@/lib/constants";
-import { stageTimestamps } from "@/lib/leadStage";
+import { checkStageChange, stageTimestamps } from "@/lib/leadStage";
+import { parsePastDay, parseSiteFields } from "@/lib/recordFields";
 
 /**
  * Creates the confirmed rows. One request for the whole batch, not one per
@@ -52,6 +53,17 @@ export async function POST(request: NextRequest) {
     try {
       const owner = (r.ownerEmail && ownerByEmail.get(r.ownerEmail.toLowerCase())) || user!.id;
       const stage = (r.stage || "New") as Stage;
+      // The rows come back from the browser, so the preview having checked
+      // them proves nothing: the same rules run again here.
+      const site = parseSiteFields(r);
+      if (!site.ok) throw new Error(site.error);
+      const enquiryDate = parsePastDay(r.enquiryDate, "Enquiry date");
+      if (!enquiryDate.ok) throw new Error(enquiryDate.error);
+      const lastContactedAt = parsePastDay(r.lastContactedAt, "Last contacted date");
+      if (!lastContactedAt.ok) throw new Error(lastContactedAt.error);
+      const check = checkStageChange({ previous: null, next: stage, given: r });
+      if (!check.ok) throw new Error(check.error);
+
       // A row arriving as Won or Lost gets its date the same way an edit
       // would. The spreadsheet carries no win date, so it is the import.
       const { lostAt, wonAt } = stageTimestamps({
@@ -69,6 +81,10 @@ export async function POST(request: NextRequest) {
         clientType: r.clientType as ClientType | undefined,
         interestedIn: (r.interestedIn ?? []) as InterestedIn[],
         source: r.source as Source,
+        ...site.value,
+        ...check.set,
+        enquiryDate: enquiryDate.value,
+        lastContactedAt: lastContactedAt.value,
         stage,
         lostAt,
         wonAt,

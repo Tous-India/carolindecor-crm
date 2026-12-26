@@ -6,11 +6,11 @@ import { requirePermission } from "@/lib/permissions.server";
 import { createNotification } from "@/lib/notifications";
 import { STAGES, type Stage } from "@/lib/constants";
 import { convertedLeadIds } from "@/lib/convertedLeads";
-import { stageChangeText, stageTimestamps } from "@/lib/leadStage";
+import { checkStageChange, stageChangeText, stageTimestamps } from "@/lib/leadStage";
 import { recordDeletions } from "@/lib/audit";
 
 type Operation =
-  | { type: "stage"; stage: Stage }
+  | { type: "stage"; stage: Stage; lostReason?: string; lostNote?: string }
   | { type: "owner"; owner: string }
   | { type: "followUpDate"; date: string | null }
   | { type: "hot"; isHot: boolean }
@@ -59,13 +59,32 @@ export async function POST(request: NextRequest) {
       // wonAt — the same as an edit of one lead (lib/leadStage). That needs
       // the previous stages, so this reads before it writes; leads already
       // in the target stage are left untouched rather than re-stamped.
+      //
+      // Lost takes one reason for the whole selection. Won takes no value
+      // here: one figure can't be right for several leads, so any without a
+      // deal value of its own is left alone and reported as needing one.
+      const given = { lostReason: operation.lostReason, lostNote: operation.lostNote };
+      if (operation.stage === "Lost") {
+        const check = checkStageChange({ previous: null, next: "Lost", given });
+        if (!check.ok) return NextResponse.json({ error: check.error, needs: check.needs }, { status: 400 });
+      }
+
       const [current, converted] = await Promise.all([
-        Lead.find(scope, "stage lostAt wonAt").lean(),
+        Lead.find(scope, "stage lostAt wonAt finalDealValue").lean(),
         convertedLeadIds(),
       ]);
       const convertedSet = new Set(converted.map(String));
       const now = new Date();
-      const changes = current.filter((l) => l.stage !== operation.stage);
+      const moving = current.filter((l) => l.stage !== operation.stage);
+      const changes = moving.flatMap((l) => {
+        const check = checkStageChange({
+          previous: l.stage,
+          next: operation.stage,
+          given: operation.stage === "Lost" ? given : {},
+          stored: { finalDealValue: l.finalDealValue },
+        });
+        return check.ok ? [{ ...l, set: check.set }] : [];
+      });
 
       if (changes.length) {
         // Cast: Mongoose's bulkWrite types expect a hydrated subdocument in
@@ -83,11 +102,15 @@ export async function POST(request: NextRequest) {
               updateOne: {
                 filter: { _id: l._id },
                 update: {
-                  $set: { stage: operation.stage, lostAt, wonAt },
+                  $set: { stage: operation.stage, lostAt, wonAt, ...l.set },
                   $push: {
                     activityLog: {
                       type: "stage_change",
-                      text: `${stageChangeText(l.stage, operation.stage)} (bulk update)`,
+                      text: `${stageChangeText(l.stage, operation.stage)} (bulk update)${
+                        l.set.lostReason
+                          ? ` — ${l.set.lostReason}${l.set.lostNote ? `: ${l.set.lostNote}` : ""}`
+                          : ""
+                      }`,
                       date: now,
                       by: user.id,
                     },
@@ -98,7 +121,7 @@ export async function POST(request: NextRequest) {
           }) as unknown as Parameters<typeof Lead.bulkWrite>[0]
         );
       }
-      return summarize(ids.length, changes.length, current.length);
+      return summarize(ids.length, changes.length, current.length, moving.length - changes.length);
     }
 
     case "owner": {
@@ -185,10 +208,12 @@ export async function POST(request: NextRequest) {
  * `matched` is what the caller was allowed to touch; anything short of the
  * requested count was filtered out by scope, not silently dropped.
  */
-function summarize(requested: number, changed: number, matched: number) {
+function summarize(requested: number, changed: number, matched: number, needsValue = 0) {
   return NextResponse.json({
     requested,
     changed,
     skipped: requested - matched,
+    /** Not moved to Won because the lead has no final deal value. */
+    needsValue,
   });
 }

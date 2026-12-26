@@ -1,7 +1,10 @@
 import type { PermissionKey } from "@/lib/permissions";
 import type {
+  City,
   ClientType,
   InterestedIn,
+  LostReason,
+  Sector,
   Source,
   Stage,
   ActivityType,
@@ -33,7 +36,20 @@ export type ActivityEntry = {
   durationMinutes?: number | null;
 };
 
-export type LeadClient = {
+/** Site, referral and value fields a lead and a customer share. */
+export type SiteFields = {
+  address?: string;
+  sector?: Sector;
+  sectorOther?: string;
+  city?: City;
+  cityOther?: string;
+  architect?: string;
+  referredBy?: string;
+  quotationValue?: number | null;
+  finalDealValue?: number | null;
+};
+
+export type LeadClient = SiteFields & {
   _id: string;
   name: string;
   phone: string;
@@ -61,6 +77,11 @@ export type LeadClient = {
   duplicateOf?: { kind: "lead" | "customer"; id: string } | null;
   /** duplicateOf resolved for the viewer — only on the single-lead GET. */
   duplicate?: DuplicateMatch | null;
+  lostReason?: LostReason;
+  lostNote?: string;
+  /** null on older leads — show createdAt instead. */
+  enquiryDate?: string | null;
+  lastContactedAt?: string | null;
   lostAt?: string | null;
   wonAt?: string | null;
 };
@@ -83,7 +104,7 @@ export type TeamMember = {
   ownedCustomers?: number;
 };
 
-export type CustomerClient = {
+export type CustomerClient = SiteFields & {
   _id: string;
   name: string;
   phone: string;

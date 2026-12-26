@@ -81,6 +81,11 @@ export async function handleCallLog(
     durationMinutes,
   } as never);
 
+  // Only a call that got through counts as contact. "No answer" is an attempt.
+  if (kind === "leads" && outcome === "Connected") {
+    (record as unknown as { lastContactedAt: Date }).lastContactedAt = new Date();
+  }
+
   let followUpUpdated = false;
   if (kind === "leads" && "nextFollowUpDate" in body) {
     const lead = record as unknown as {

@@ -147,7 +147,7 @@ export async function cleanUp(conn: Connection, created: Record<string, string[]
   const report = await deleteByIds(conn, {
     ...created,
     notifications: notes.map((n) => String(n._id)),
-    auditlogs: audits.map((a) => String(a._id)),
+    auditlogs: [...new Set([...(created.auditlogs ?? []), ...audits.map((a) => String(a._id))])],
   });
   for (const [name, r] of Object.entries(report)) {
     if (r.expected) check(`${name}: deleted ${r.deleted} of ${r.expected}`, r.deleted === r.expected);

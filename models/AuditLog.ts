@@ -26,6 +26,12 @@ export const AUDIT_ACTIONS = [
   "customer_deleted",
   "project_deleted",
   "service_request_deleted",
+  // Money. Kept here and not on the customer's timeline, which people
+  // without payments.view can read.
+  "payment_recorded",
+  "payment_cancelled",
+  "contract_changed",
+  "handover_date_cleared",
 ] as const;
 
 /** What kind of record a deletion row is about. */

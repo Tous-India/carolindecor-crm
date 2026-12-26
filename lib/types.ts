@@ -4,6 +4,8 @@ import type {
   ClientType,
   InterestedIn,
   LostReason,
+  PaymentMode,
+  PaymentStage,
   Sector,
   Source,
   Stage,
@@ -18,6 +20,8 @@ import type {
   SpamReason,
 } from "@/lib/constants";
 import type { DuplicateMatch } from "@/lib/duplicates";
+import type { SpecRow } from "@/lib/projectFields";
+import type { OverallStatus, PaymentSummary, StagePlanRow } from "@/lib/payments";
 
 export type OwnerRef = {
   _id: string;
@@ -135,13 +139,48 @@ export type ProjectClient = {
   material?: ProjectMaterial | null;
   amount: number;
   status: ProjectStatus;
-  /** Set only while status is "Completed". */
+  scope?: string;
+  specs?: SpecRow[];
+  stagePlan?: StagePlanRow[];
+  /** The handover date. Set only while status is "Completed". */
   completedDate?: string | null;
   projectDate: string;
   notes?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type PaymentClient = {
+  _id: string;
+  project: string;
+  stage: PaymentStage;
+  amount: number;
+  receivedOn: string;
+  mode: PaymentMode;
+  reference?: string;
+  note?: string;
+  enteredByName: string;
+  cancelledAt?: string | null;
+  cancelledByName?: string;
+  cancelReason?: string;
+  createdAt: string;
+};
+
+/** One project on the Payments page. */
+export type PaymentRow = {
+  _id: string;
+  type: ProjectType;
+  status: ProjectStatus;
+  projectDate: string;
+  customer: CustomerRef | null;
+  contractValue: number;
+  received: number;
+  balance: number;
+  paymentStatus: OverallStatus;
+  overdueAmount: number;
+  hasOverdue: boolean;
+  nextDue: PaymentSummary["nextDue"];
 };
 
 export type ServiceRequestClient = {

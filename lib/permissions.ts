@@ -22,6 +22,8 @@ export const PERMISSION_KEYS = [
   "customers.edit_any",
   "customers.delete",
   "projects.manage",
+  "payments.view",
+  "payments.manage",
   "service_requests.manage",
   "reports.view",
   "team.invite",
@@ -44,6 +46,8 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   "customers.edit_any": "Edit any customer",
   "customers.delete": "Delete customers",
   "projects.manage": "Manage projects",
+  "payments.view": "View payments",
+  "payments.manage": "Record payments",
   "service_requests.manage": "Manage service requests",
   "reports.view": "View reports",
   "team.invite": "Invite team members",
@@ -65,6 +69,10 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   "customers.edit_any": "Edit customers owned by someone else.",
   "customers.delete": "Permanently delete customers.",
   "projects.manage": "Add, edit, and delete project records.",
+  "payments.view":
+    "See payments, balances and statements. Without customers.view_all, only for own customers.",
+  "payments.manage":
+    "Record and cancel payments, and change a contract value after a payment. Needs View payments too.",
   "service_requests.manage": "Create, update, and delete service requests.",
   "reports.view":
     "Open Reports. Without leads.view_all, the reports cover only the member's own leads.",
@@ -95,6 +103,10 @@ export const PERMISSION_GROUPS: { label: string; keys: PermissionKey[] }[] = [
   {
     label: "Records",
     keys: ["projects.manage", "service_requests.manage"],
+  },
+  {
+    label: "Payments",
+    keys: ["payments.view", "payments.manage"],
   },
   {
     label: "Reports",
@@ -132,12 +144,17 @@ export const ADMIN_LOCKED_PERMISSIONS: PermissionKey[] = [
   "team.remove",
 ];
 
-/** Manager gets everything except removing members and editing this matrix. */
+/**
+ * Manager gets everything except removing members, editing this matrix, and
+ * payments, which only an Admin holds until the owner says otherwise.
+ */
 const MANAGER_EXCLUDED: PermissionKey[] = [
   "team.remove",
   "team.edit_role",
   "team.reset_password",
   "permissions.manage",
+  "payments.view",
+  "payments.manage",
 ];
 
 /**

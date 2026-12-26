@@ -128,6 +128,42 @@ export const PROJECT_STATUSES = [
 ] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
+/**
+ * The parts of a kitchen whose board is chosen separately, and what each can
+ * be. Kept apart from PROJECT_MATERIALS, which is the steel grade. There is
+ * no default anywhere: the old sheet showed the same specification for every
+ * client, and a guessed one ends up on a client's statement.
+ */
+export const SPEC_PARTS = [
+  "Base Box",
+  "Wall Box",
+  "Tall Box",
+  "Sink Box",
+  "Drawers Back & Bottom",
+  "Shelf",
+  "Loft",
+] as const;
+export type SpecPart = (typeof SPEC_PARTS)[number];
+
+export const SPEC_OPTIONS = ["Boilo", "HDHMR", "Only Shutter On Frame", "Other"] as const;
+export type SpecOption = (typeof SPEC_OPTIONS)[number];
+export const SPEC_OTHER: SpecOption = "Other";
+
+/** When a client pays, in order. The last stage absorbs any rounding (lib/payments). */
+export const PAYMENT_STAGES = ["Booking", "Production", "Before Installation", "Handover"] as const;
+export type PaymentStage = (typeof PAYMENT_STAGES)[number];
+
+/** The standard split. A project can carry its own; it must total 100. */
+export const DEFAULT_STAGE_PERCENTS: Record<PaymentStage, number> = {
+  Booking: 30,
+  Production: 40,
+  "Before Installation": 25,
+  Handover: 5,
+};
+
+export const PAYMENT_MODES = ["Cash", "Account Transfer", "UPI", "Cheque", "Other"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
 /** Pill colours, matching the stage badges' treatment. */
 export const PROJECT_STATUS_COLORS: Record<ProjectStatus, string> = {
   Design: "bg-sky text-ink ring-ink/10",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
 import { RefreshBar, Skeleton, TableSkeleton } from "@/components/Skeleton";
 import { useCachedResource } from "@/lib/useCachedResource";
@@ -202,9 +203,10 @@ export default function ProjectsPage() {
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Customer</th>
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Type</th>
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Status</th>
-                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Material</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-ink-secondary">Amount</th>
-                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Date</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Steel grade</th>
+                  <th className="px-4 py-2.5 text-right font-medium text-ink-secondary">Contract value</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Order date</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Handover date</th>
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Owner</th>
                 </tr>
               </thead>
@@ -233,7 +235,14 @@ export default function ProjectsPage() {
                         "-"
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-ink-secondary">{inv.type}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <Link
+                        href={`/customers/projects/${inv._id}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {inv.type}
+                      </Link>
+                    </td>
                     <td className="px-4 py-2.5">
                       {/* mutate, not refresh: the pill is optimistic and
                           rolls itself back on failure, so refetching the
@@ -257,6 +266,9 @@ export default function ProjectsPage() {
                     </td>
                     <td className="px-4 py-2.5 font-mono text-ink-secondary">
                       {formatDate(inv.projectDate)}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-ink-secondary">
+                      {formatDate(inv.completedDate)}
                     </td>
                     <td className="px-4 py-2.5 text-ink-secondary">
                       {((inv.customer as CustomerRef)?.owner as OwnerRef)?.name ?? "-"}

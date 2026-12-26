@@ -26,10 +26,12 @@ import type { Role } from "@/lib/constants";
  *   npx tsx scripts/grant-new-permissions.ts
  *   npx tsx scripts/grant-new-permissions.ts --keys=reports.view --dry-run
  *
- * Phase 3 adds payments.view / payments.manage to GRANTS.
+ * Payments go to Admin only until the owner decides about other roles.
  */
 const GRANTS: Record<string, Role[]> = {
   "reports.view": ["admin", "manager"],
+  "payments.view": ["admin"],
+  "payments.manage": ["admin"],
 };
 
 async function main() {

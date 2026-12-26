@@ -1,4 +1,5 @@
 import "server-only";
+import type { ClientSession, Types } from "mongoose";
 import { AuditLog, type AuditAction, type AuditRecordKind } from "@/models/AuditLog";
 
 /**
@@ -45,7 +46,7 @@ export async function recordDeletions(input: {
   kind: AuditRecordKind;
   actor: { id: string; email?: string | null };
   records: { id: unknown; label: string; detail?: string }[];
-}) {
+}, session?: ClientSession) {
   if (input.records.length === 0) return;
   await AuditLog.insertMany(
     input.records.map((r) => ({
@@ -57,6 +58,37 @@ export async function recordDeletions(input: {
       recordId: r.id,
       recordLabel: r.label,
       detail: r.detail ?? "",
-    }))
+    })),
+    { session }
+  );
+}
+
+/** A change to one project's money or handover date, saved with the change itself. */
+export async function recordProjectEvent(
+  input: {
+    action: Extract<
+      AuditAction,
+      "payment_recorded" | "payment_cancelled" | "contract_changed" | "handover_date_cleared"
+    >;
+    actor: { id: string; email?: string | null };
+    project: Types.ObjectId | string;
+    label: string;
+    detail: string;
+  },
+  session?: ClientSession
+) {
+  await AuditLog.create(
+    [
+      {
+        action: input.action,
+        actor: input.actor.id,
+        actorEmail: input.actor.email || "(unknown)",
+        recordKind: "project",
+        recordId: input.project,
+        recordLabel: input.label,
+        detail: input.detail,
+      },
+    ],
+    { session }
   );
 }

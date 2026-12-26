@@ -3,12 +3,11 @@
 import { InterestedInTags } from "@/components/InterestedInPicker";
 import { SelectField } from "@/components/SelectField";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Trash2, X } from "lucide-react";
 import {
-  PROJECT_TYPES,
-  PROJECT_MATERIALS,
   SERVICE_REQUEST_TYPES,
   SERVICE_REQUEST_STATUSES,
   type ServiceRequestStatus,
@@ -19,6 +18,7 @@ import { CallLogModal, type CallLogTarget } from "@/components/CallLogModal";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { RecordActionBar } from "@/components/RecordActionBar";
+import { AddProjectModal } from "@/components/customers/AddProjectModal";
 import { AddCustomerModal } from "@/components/customers/AddCustomerModal";
 import { ProjectStatusQuickSelect } from "@/components/customers/ProjectStatusSelect";
 import { emitProjectChanged, onProjectChanged } from "@/lib/projectEvents";
@@ -44,14 +44,6 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
     <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">{children}</p>
   );
 }
-
-const EMPTY_PROJECT = {
-  type: PROJECT_TYPES[0] as string,
-  material: "" as string,
-  amount: "",
-  projectDate: "",
-  notes: "",
-};
 
 const EMPTY_SR = {
   type: SERVICE_REQUEST_TYPES[0] as string,
@@ -88,8 +80,8 @@ export function CustomerDetailModal({
   const [submittingNote, setSubmittingNote] = useState(false);
 
   const [showInvForm, setShowInvForm] = useState(false);
-  const [projForm, setProjForm] = useState(EMPTY_PROJECT);
-  const [savingInv, setSavingInv] = useState(false);
+  // A refused delete or status change, shown under the projects.
+  const [projectError, setProjectError] = useState<string | null>(null);
 
   const [showSrForm, setShowSrForm] = useState(false);
   const [srForm, setSrForm] = useState(EMPTY_SR);
@@ -123,6 +115,7 @@ export function CustomerDetailModal({
     setRelatedState("loading");
     setLoadFailed(false);
     setShowInvForm(false);
+    setProjectError(null);
     setShowSrForm(false);
   }
 
@@ -235,36 +228,6 @@ export function CustomerDetailModal({
     }
   }
 
-  async function handleAddProject(e: React.FormEvent) {
-    e.preventDefault();
-    if (!customer) return;
-    setSavingInv(true);
-
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customer: customer._id,
-        type: projForm.type,
-        material: projForm.material || null,
-        amount: Number(projForm.amount),
-        projectDate: projForm.projectDate,
-        notes: projForm.notes || undefined,
-      }),
-    });
-
-    setSavingInv(false);
-
-    if (res.ok) {
-      setProjForm(EMPTY_PROJECT);
-      setShowInvForm(false);
-      await loadRelated(customer._id);
-      await refreshCustomer();
-      onCustomerChanged?.();
-      emitProjectChanged();
-    }
-  }
-
   async function handleDeleteProject(id: string) {
     if (!customer) return;
     const ok = await confirm({
@@ -274,8 +237,12 @@ export function CustomerDetailModal({
     });
     if (!ok) return;
 
-    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
-    if (res.ok) {
+    setProjectError(null);
+    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => ({}));
+      setProjectError(data?.error ?? "Could not delete this project.");
+    } else {
       await loadRelated(customer._id);
       await refreshCustomer();
       onCustomerChanged?.();
@@ -468,7 +435,7 @@ export function CustomerDetailModal({
                           <SectionLabel>Projects</SectionLabel>
                           <button
                             type="button"
-                            onClick={() => setShowInvForm((v) => !v)}
+                            onClick={() => setShowInvForm(true)}
                             className="inline-flex items-center gap-1 rounded-brand px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10"
                           >
                             <Plus size={14} />
@@ -476,72 +443,10 @@ export function CustomerDetailModal({
                           </button>
                         </div>
 
-                        {showInvForm && (
-                          <form
-                            onSubmit={handleAddProject}
-                            className="mt-2 space-y-2 rounded-brand border border-ink/10 bg-sidebar/30 p-3"
-                          >
-                            <div className="grid grid-cols-2 gap-2">
-                              <SelectField
-                                ariaLabel="Project type"
-                                value={projForm.type}
-                                onValueChange={(v) => setProjForm((f) => ({ ...f, type: v }))}
-                                triggerClassName="h-10"
-                                options={PROJECT_TYPES.map((t) => ({ value: t, label: t }))}
-                              />
-                              <SelectField
-                                ariaLabel="Material"
-                                value={projForm.material}
-                                onValueChange={(v) => setProjForm((f) => ({ ...f, material: v }))}
-                                triggerClassName="h-10"
-                                options={[
-                                  { value: "", label: "Material (optional)" },
-                                  ...PROJECT_MATERIALS.map((p) => ({ value: p, label: p })),
-                                ]}
-                              />
-                              <input
-                                required
-                                type="number"
-                                placeholder="Amount (₹)"
-                                value={projForm.amount}
-                                onChange={(e) =>
-                                  setProjForm((f) => ({ ...f, amount: e.target.value }))
-                                }
-                                className={`${inputClass} font-mono`}
-                              />
-                              <input
-                                required
-                                type="date"
-                                value={projForm.projectDate}
-                                onChange={(e) =>
-                                  setProjForm((f) => ({ ...f, projectDate: e.target.value }))
-                                }
-                                className={`${inputClass} font-mono`}
-                              />
-                            </div>
-                            <input
-                              placeholder="Notes (optional)"
-                              value={projForm.notes}
-                              onChange={(e) => setProjForm((f) => ({ ...f, notes: e.target.value }))}
-                              className={inputClass}
-                            />
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setShowInvForm(false)}
-                                className="rounded-brand px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-sidebar"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="submit"
-                                disabled={savingInv}
-                                className="rounded-brand gradient-primary px-3 py-1.5 text-xs font-medium text-white shadow-sm"
-                              >
-                                {savingInv ? "Saving..." : "Add Project"}
-                              </button>
-                            </div>
-                          </form>
+                        {projectError && (
+                          <p role="alert" className="mt-2 rounded-brand bg-danger/10 px-3 py-2 text-sm text-danger">
+                            {projectError}
+                          </p>
                         )}
 
                         {projects.length === 0 ? (
@@ -554,10 +459,14 @@ export function CustomerDetailModal({
                                 className="flex items-center justify-between gap-2 px-3 py-2.5"
                               >
                                 <div className="min-w-0">
-                                  <p className="truncate text-sm text-ink">
+                                  <Link
+                                    href={`/customers/projects/${inv._id}`}
+                                    onClick={() => onOpenChange(false)}
+                                    className="block truncate text-sm font-medium text-primary hover:underline"
+                                  >
                                     {inv.type}
                                     {inv.material ? ` · ${inv.material}` : ""}
-                                  </p>
+                                  </Link>
                                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                                     <ProjectStatusQuickSelect
                                       project={inv}
@@ -568,6 +477,7 @@ export function CustomerDetailModal({
                                           )
                                         )
                                       }
+                                      onError={setProjectError}
                                     />
                                     <span className="font-mono text-xs text-ink-secondary">
                                       {formatDate(inv.projectDate)}
@@ -576,7 +486,7 @@ export function CustomerDetailModal({
                                           replaces nothing and is shown beside
                                           the order date rather than instead. */}
                                       {inv.completedDate
-                                        ? ` · done ${formatDate(inv.completedDate)}`
+                                        ? ` · handover ${formatDate(inv.completedDate)}`
                                         : ""}
                                       {inv.notes ? ` · ${inv.notes}` : ""}
                                     </span>
@@ -744,6 +654,24 @@ export function CustomerDetailModal({
           }}
         />
       )}
+
+      <AddProjectModal
+        open={showInvForm}
+        onOpenChange={setShowInvForm}
+        // Only the first project: the agreed price is for one order.
+        customer={
+          customer && {
+            _id: customer._id,
+            name: customer.name,
+            finalDealValue: relatedState === "loaded" && projects.length === 0 ? customer.finalDealValue : null,
+          }
+        }
+        onCreated={() => {
+          // The list itself re-reads on the project-changed event.
+          void refreshCustomer();
+          onCustomerChanged?.();
+        }}
+      />
 
       {/* See LeadDetailModal — portalled from here so it paints above. */}
       <CallLogModal

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { Download, Plus, Printer } from "lucide-react";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { statementMessage } from "@/lib/statement";
 import { LoadError } from "@/components/LoadError";
 import { Skeleton } from "@/components/Skeleton";
 import { CancelPaymentDialog, RecordPaymentDialog } from "@/components/projects/PaymentDialogs";
@@ -11,7 +13,7 @@ import { formatCurrency } from "@/lib/format";
 import { formatDate, formatDateTime } from "@/lib/formatDate";
 import { emitProjectChanged, onProjectChanged } from "@/lib/projectEvents";
 import type { OverallStatus, PaymentSummary, StageStatus } from "@/lib/payments";
-import type { PaymentClient } from "@/lib/types";
+import type { CustomerClient, PaymentClient } from "@/lib/types";
 
 const STATUS_STYLES: Record<StageStatus | OverallStatus, string> = {
   Pending: "bg-neutral-pastel text-ink-secondary",
@@ -45,10 +47,14 @@ type PaymentsData = {
 
 export function PaymentsSection({
   projectId,
+  projectType,
+  customer,
   canRecord,
   onNotice,
 }: {
   projectId: string;
+  projectType: string;
+  customer: CustomerClient;
   canRecord: boolean;
   onNotice: (message: string) => void;
 }) {
@@ -79,6 +85,8 @@ export function PaymentsSection({
   };
   const th = "px-3 py-2 font-medium text-ink-secondary";
   const card = "rounded-brand border border-ink/5 bg-white shadow-sm";
+  const linkButton =
+    "inline-flex h-8 items-center gap-1.5 rounded-brand border border-ink/10 bg-white px-2.5 text-xs font-medium text-ink shadow-sm hover:bg-sidebar";
 
   return (
     <section aria-label="Payments" className="space-y-4">
@@ -116,6 +124,32 @@ export function PaymentsSection({
           </div>
         ))}
       </dl>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm font-medium text-ink">Client statement</span>
+        <a
+          href={`/api/projects/${projectId}/statement`}
+          target="_blank"
+          rel="noreferrer"
+          className={linkButton}
+        >
+          <Printer size={14} />
+          View / print
+        </a>
+        <a href={`/api/projects/${projectId}/statement?download=1`} className={linkButton}>
+          <Download size={14} />
+          Download PDF
+        </a>
+        <WhatsAppButton
+          kind="customers"
+          record={customer}
+          label="WhatsApp summary"
+          text={statementMessage({ type: projectType }, customer, summary)}
+        />
+        <p className="w-full text-xs text-ink-secondary">
+          WhatsApp opens with the summary typed in. Attach the downloaded PDF there yourself.
+        </p>
+      </div>
 
       <div className={`overflow-x-auto ${card}`}>
         <table className="min-w-full divide-y divide-ink/5 whitespace-nowrap text-sm">

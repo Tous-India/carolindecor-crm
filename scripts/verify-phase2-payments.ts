@@ -140,6 +140,13 @@ void runChecks("verify phase 2, payments (writes ZZ TEST data, cleans up by id)"
   const row = (await list(sBoss)).body.rows.find((r: { _id: string }) => r._id === late.body.project._id);
   check("a passed due date is overdue", row?.hasOverdue === true && row.overdueAmount === 300 && row.nextDue.overdue === true, row);
 
+  console.log("Statement (PDF)");
+  const pdf = (s: Session | null, project = id, q = "") => api(s, "GET", `/api/projects/${project}/statement${q}`);
+  const [shown, saved] = await Promise.all([pdf(sBoss), pdf(sBoss, id, "?download=1")]);
+  check("opens in the browser as a PDF, never cached", shown.status === 200 && shown.headers.get("content-type") === "application/pdf" && String(shown.headers.get("content-disposition")).startsWith("inline") && String(shown.headers.get("cache-control")).includes("no-store") && Buffer.from(shown.body).subarray(0, 5).toString() === "%PDF-");
+  check("downloads with the client's name", /^attachment; filename="Carol-InDecor-statement-ZZ-TEST-cust-.*\.pdf"$/.test(String(saved.headers.get("content-disposition"))), saved.headers.get("content-disposition"));
+  check("statement refused: signed out, no permission, someone else's client", refused(await pdf(null)) && (await pdf(sExec)).status === 403 && (await pdf(sOther)).status === 404);
+
   console.log("9. Deleting projects");
   check("a project with payments can't be deleted", (await api(sBoss, "DELETE", `/api/projects/${id}`)).status === 409);
   const onlyCancelled = await addProject();

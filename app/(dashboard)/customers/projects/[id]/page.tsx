@@ -167,6 +167,8 @@ export default function ProjectPage() {
       {can("payments.view") && (
         <PaymentsSection
           projectId={id}
+          projectType={project.type}
+          customer={customer}
           canRecord={can("payments.manage") && canEditRecord(customer)}
           onNotice={setToast}
         />

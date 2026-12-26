@@ -35,7 +35,10 @@ export function SearchBox({
         placeholder={placeholder}
         aria-label={ariaLabel}
         maxLength={100}
-        className="h-10 w-full rounded-brand border border-ink/10 bg-white pl-9 pr-9 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary md:h-9"
+        // type="search" keeps the right keyboard and Escape-to-clear, but
+        // Chrome, Edge and Safari also draw their own clear (x) — a second one
+        // beside ours. Hidden here; the button below is the only one.
+        className="h-10 w-full rounded-brand border border-ink/10 bg-white pl-9 pr-9 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary md:h-9 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
       />
       {value && (
         <button

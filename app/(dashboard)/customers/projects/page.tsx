@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
-import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
+import { RefreshBar, Skeleton, TableSkeleton } from "@/components/Skeleton";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { useBoundedTableHeight } from "@/lib/useBoundedTableHeight";
 import { formatCurrency } from "@/lib/format";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
@@ -62,14 +64,14 @@ export default function ProjectsPage() {
     data: projects,
     isRefreshing,
     showSkeleton,
+    loadFailed,
+    hasLoaded,
     refresh,
     mutate,
   } = useCachedResource<ProjectClient[]>(
     `projects:${rangeQuery}`,
     (signal) =>
-      fetch(`/api/projects?${rangeQuery}`, { signal })
-        .then((res) => res.json())
-        .then((data) => data.projects ?? []),
+      fetchJson(`/api/projects?${rangeQuery}`, signal).then((data) => data.projects ?? []),
     EMPTY_PROJECTS
   );
 
@@ -112,10 +114,21 @@ export default function ProjectsPage() {
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
           Total project value{range === "custom" ? "" : ` · ${RANGE_LABELS[range]}`}
         </p>
-        <p className="mt-1 font-mono text-2xl font-semibold text-ink">{formatCurrency(total)}</p>
-        <p className="mt-0.5 text-xs text-ink-secondary">
-          {projects.length} record{projects.length === 1 ? "" : "s"}
-        </p>
+        {hasLoaded ? (
+          <>
+            <p className="mt-1 font-mono text-2xl font-semibold text-ink">{formatCurrency(total)}</p>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              {projects.length} record{projects.length === 1 ? "" : "s"}
+            </p>
+          </>
+        ) : showSkeleton ? (
+          <>
+            <Skeleton className="mt-2 h-7 w-32" />
+            <Skeleton className="mt-1.5 h-3 w-16" />
+          </>
+        ) : (
+          <p className="mt-1 text-2xl font-semibold text-ink-secondary">—</p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -140,6 +153,8 @@ export default function ProjectsPage() {
 
       {showSkeleton ? (
         <TableSkeleton rows={6} columns={5} />
+      ) : loadFailed ? (
+        <LoadError what="projects" onRetry={refresh} />
       ) : projects.length === 0 ? (
         <EmptyState
           title={range === "all" ? "No projects" : "No projects in this period"}

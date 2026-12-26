@@ -24,6 +24,8 @@ import {
   type FollowUpWindow,
 } from "@/lib/followupDates";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import type { LeadClient, TeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
@@ -60,14 +62,16 @@ export default function FollowUpsPage() {
     data: payload,
     isRefreshing,
     showSkeleton,
+    loadFailed,
     refresh,
     mutate,
   } = useCachedResource<FollowUpPayload>(
     `followups:${window}`,
     (signal) =>
-      fetch(`/api/leads/followups?window=${window}`, { signal })
-        .then((res) => res.json())
-        .then((data) => ({ leads: data.leads ?? [], counts: data.counts ?? null })),
+      fetchJson(`/api/leads/followups?window=${window}`, signal).then((data) => ({
+        leads: data.leads ?? [],
+        counts: data.counts ?? null,
+      })),
     EMPTY_PAYLOAD
   );
 
@@ -178,6 +182,8 @@ export default function FollowUpsPage() {
 
       {showSkeleton ? (
         <TableSkeleton rows={5} columns={7} />
+      ) : loadFailed ? (
+        <LoadError what="follow-ups" onRetry={refresh} />
       ) : leads.length === 0 ? (
         <EmptyState
           title={`No follow-ups — ${FOLLOW_UP_WINDOW_LABELS[window].toLowerCase()}`}

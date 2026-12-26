@@ -34,6 +34,8 @@ import { HeaderIconButton } from "@/components/HeaderIconButton";
 import { ImportDialog } from "@/components/leads/ImportDialog";
 import { onLeadCreated } from "@/lib/leadEvents";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import type { LeadClient, TeamMember } from "@/lib/types";
 import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
@@ -114,14 +116,14 @@ export default function AllLeadsPage() {
     data: leads,
     isRefreshing,
     showSkeleton,
+    loadFailed,
+    hasLoaded,
     refresh,
     mutate: setLeads,
   } = useCachedResource<LeadClient[]>(
     `leads:${baseQuery}`,
     (signal) =>
-      fetch(`/api/leads?${baseQuery}`, { signal })
-        .then((res) => res.json())
-        .then((data) => data.leads ?? []),
+      fetchJson(`/api/leads?${baseQuery}`, signal).then((data) => data.leads ?? []),
     EMPTY_LEADS
   );
 
@@ -129,28 +131,35 @@ export default function AllLeadsPage() {
   // key resolves to nothing without a request.
   const {
     data: spamLeads,
+    showSkeleton: spamSkeleton,
+    loadFailed: spamFailed,
     refresh: refreshSpam,
     mutate: setSpamLeads,
   } = useCachedResource<LeadClient[]>(
     inSpamView ? `leads:spam:${baseQuery}` : "leads:spam:idle",
     (signal) =>
       inSpamView
-        ? fetch(`/api/leads?${baseQuery}&view=spam`, { signal })
-            .then((res) => res.json())
-            .then((data) => data.leads ?? [])
+        ? fetchJson(`/api/leads?${baseQuery}&view=spam`, signal).then((data) => data.leads ?? [])
         : Promise.resolve(EMPTY_LEADS),
     EMPTY_LEADS
   );
 
   // Always shown on the Spam tab, so a wrongly flagged enquiry gets noticed.
-  const { data: spamCount, refresh: refreshSpamCount } = useCachedResource<number>(
+  const {
+    data: spamCount,
+    hasLoaded: spamCountLoaded,
+    refresh: refreshSpamCount,
+  } = useCachedResource<number>(
     "leads:spam-count",
     (signal) =>
-      fetch("/api/leads/spam-count", { signal })
-        .then((res) => res.json())
-        .then((data) => (typeof data.count === "number" ? data.count : 0)),
+      fetchJson("/api/leads/spam-count", signal).then((data) =>
+        typeof data.count === "number" ? data.count : 0
+      ),
     0
   );
+
+  /** " (12)" once the number is known, nothing before: never a false zero. */
+  const tabCount = (n: number, known = hasLoaded) => (known ? ` (${n})` : "");
 
   /** Edits merge into whichever list is on screen. */
   const setVisible = inSpamView ? setSpamLeads : setLeads;
@@ -343,7 +352,7 @@ export default function AllLeadsPage() {
           {/* Exporting is a read of what you can already see, so it follows
               read breadth rather than needing its own permission. */}
           {canExport ? (
-            <ExportDialog entity="leads" viewParams={filterQuery} count={sortedLeads.length} />
+            <ExportDialog entity="leads" viewParams={filterQuery} count={hasLoaded ? sortedLeads.length : null} />
           ) : null}
           {can("leads.create") && (
             <ImportDialog
@@ -363,7 +372,7 @@ export default function AllLeadsPage() {
       <ExportDialog
         entity="leads"
         viewParams={filterQuery}
-        count={sortedLeads.length}
+        count={hasLoaded ? sortedLeads.length : null}
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
@@ -389,7 +398,7 @@ export default function AllLeadsPage() {
               selectedStage === "All"
             )}`}
           >
-            All ({sortedLeads.length})
+            All{tabCount(sortedLeads.length)}
           </button>
           <button
             type="button"
@@ -401,7 +410,7 @@ export default function AllLeadsPage() {
             }`}
           >
             <Flame size={14} fill={selectedStage === "Hot" ? "currentColor" : "none"} />
-            Hot ({hotCount})
+            Hot{tabCount(hotCount)}
           </button>
           {/* STAGE_TABS, not FILTERABLE_STAGES — no Won tab, and nothing for
               one to show: the leads route excludes Won from this list, so it
@@ -416,7 +425,8 @@ export default function AllLeadsPage() {
                 stage
               )}`}
             >
-              {stage} ({counts[stage]})
+              {stage}
+              {tabCount(counts[stage])}
             </button>
           ))}
           {/* Last, and visually apart: not a stage but a separate list. The
@@ -431,7 +441,7 @@ export default function AllLeadsPage() {
             }`}
           >
             <ShieldAlert size={14} />
-            Spam ({spamCount})
+            Spam{tabCount(spamCount, spamCountLoaded)}
           </button>
         </div>
       </div>
@@ -509,8 +519,10 @@ export default function AllLeadsPage() {
         )}
       </button>
 
-      {showSkeleton ? (
+      {(inSpamView ? spamSkeleton : showSkeleton) ? (
         <TableSkeleton rows={6} columns={7} />
+      ) : (inSpamView ? spamFailed : loadFailed) ? (
+        <LoadError what="leads" onRetry={refreshAll} />
       ) : sortedLeads.length === 0 && !inSpamView && !q && activeFilterCount === 0 ? (
         <EmptyState
           title="No leads yet"

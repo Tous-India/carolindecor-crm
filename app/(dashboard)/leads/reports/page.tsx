@@ -1,6 +1,8 @@
 "use client";
 
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import {
   BarChart,
@@ -49,23 +51,14 @@ function StatCard({
  * so it showed fewer leads than the Dashboard and could never show a win.
  */
 export default function ReportsPage() {
-  const { data, isRefreshing, showSkeleton, hasLoaded } = useCachedResource<ReportData | null>(
+  const { data, isRefreshing, showSkeleton, refresh } = useCachedResource<ReportData | null>(
     "reports:leads",
-    (signal) =>
-      fetch("/api/reports/leads", { signal })
-        .then((res) => res.json())
-        .then((d) => (d.error ? null : d)),
+    (signal) => fetchJson("/api/reports/leads", signal),
     null
   );
 
   if (showSkeleton) return <TableSkeleton rows={6} columns={4} />;
-  if (!data) {
-    return hasLoaded ? (
-      <p className="text-sm text-ink-secondary">Could not load reports.</p>
-    ) : (
-      <TableSkeleton rows={6} columns={4} />
-    );
-  }
+  if (!data) return <LoadError what="reports" onRetry={refresh} />;
   const { totals, byStage, bySource, byOwner } = data;
   if (totals.all === 0) {
     return <EmptyState title="No data yet" description="Add leads to see reports here." />;

@@ -23,6 +23,8 @@ import { STAGE_HEX, UNASSIGNED_OWNER, type Stage } from "@/lib/constants";
 import { formatCurrency } from "@/lib/format";
 import { daysBetween, isOverdue, startOfToday } from "@/lib/followupDates";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { DashboardSkeleton, RefreshBar } from "@/components/Skeleton";
 import { formatDate, humaniseDatesInText } from "@/lib/formatDate";
 
@@ -112,13 +114,10 @@ export default function DashboardPage() {
     data,
     isRefreshing,
     showSkeleton,
-    hasLoaded,
+    refresh,
   } = useCachedResource<DashboardData | null>(
     "dashboard",
-    (signal) =>
-      fetch("/api/dashboard", { signal })
-        .then((res) => res.json())
-        .then((d) => (d.error ? null : d)),
+    (signal) => fetchJson("/api/dashboard", signal),
     null
   );
   const [viewLeadId, setViewLeadId] = useState<string | null>(null);
@@ -133,16 +132,10 @@ export default function DashboardPage() {
     [data]
   );
 
-  // Skeleton only on a cold load that has actually been felt; a revisit
+  // Skeleton only on a cold load; a revisit
   // renders the cached dashboard immediately and updates in place.
   if (showSkeleton) return <DashboardSkeleton />;
-  if (!data) {
-    return hasLoaded ? (
-      <p className="text-sm text-ink-secondary">Could not load dashboard.</p>
-    ) : (
-      <DashboardSkeleton />
-    );
-  }
+  if (!data) return <LoadError what="the dashboard" onRetry={refresh} />;
 
   const { metrics } = data;
 

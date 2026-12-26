@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parseClientType } from "@/lib/clientType";
 import { connectDB } from "@/lib/db";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
-import { getSessionUser, customerScopeFilter } from "@/lib/session";
+import { getSessionUser } from "@/lib/session";
 import { createNotification } from "@/lib/notifications";
 import { hasPermission, requirePermission } from "@/lib/permissions.server";
 import type { QueryFilter } from "mongoose";
 import type { CustomerDoc } from "@/models/Customer";
-import { UNASSIGNED_OWNER } from "@/lib/constants";
+import { buildCustomerListFilter } from "@/lib/listFilters";
+import { findDuplicatesForUser } from "@/lib/duplicates.server";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -15,42 +17,9 @@ export async function GET(request: NextRequest) {
 
   await connectDB();
 
-  const searchParams = request.nextUrl.searchParams;
-  const filter: Record<string, unknown> = { ...(await customerScopeFilter(user)) };
-
-  const clientType = searchParams.get("clientType");
-  if (clientType) filter.clientType = clientType;
-
-  // Matches if the array contains the value — same semantics as the leads
-  // route, where Mongo treats an equality test on an array as "contains".
-  const interestedIn = searchParams.get("interestedIn");
-  if (interestedIn) filter.interestedIn = interestedIn;
-
-  // Only meaningful for someone who can see other people's customers.
-  if (await hasPermission(user, "customers.view_all")) {
-    const owner = searchParams.get("owner");
-    // See the same block in the leads route: "unassigned" is a sentinel for
-    // records whose owner was removed from the team, and a null match covers
-    // both the explicit null and rows predating the nullable schema.
-    if (owner === UNASSIGNED_OWNER) filter.owner = null;
-    else if (owner) filter.owner = owner;
-  }
-
-  // Created-date window, from the same picker the Projects page uses.
-  //
-  // The bounds arrive as YYYY-MM-DD. Projects compares them against
-  // `projectDate`, which is stored as UTC midnight, so a bare `$lte: to`
-  // includes the whole of that day. `createdAt` is a full timestamp, so the
-  // same bound would cut the last day off at 00:00:00 and "Today" would
-  // return nothing. The upper bound is widened to the end of that UTC day.
-  const from = searchParams.get("from");
-  const to = searchParams.get("to");
-  if (from || to) {
-    const range: Record<string, Date> = {};
-    if (from) range.$gte = new Date(`${from}T00:00:00.000Z`);
-    if (to) range.$lte = new Date(`${to}T23:59:59.999Z`);
-    filter.createdAt = range;
-  }
+  // Scope, filters, date window and search — shared with the export so the
+  // two can't drift. See lib/listFilters.
+  const filter = await buildCustomerListFilter(user, request.nextUrl.searchParams);
 
   const customers = await Customer.find(filter as QueryFilter<CustomerDoc>)
     .sort({ createdAt: -1 })
@@ -85,6 +54,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "name and phone are required" }, { status: 400 });
   }
 
+  // "Select" arrives as "" — see lib/clientType. Checked before anything
+  // else so a bad value is a 400 with a reason, never a 500.
+  const clientType = parseClientType(body.clientType);
+  if (!clientType.ok) {
+    return NextResponse.json({ error: clientType.error }, { status: 400 });
+  }
+
+  // Same warn-then-confirm flow as leads: a known number returns the matches,
+  // and the form resends with allowDuplicate once they've been seen.
+  if (!body.allowDuplicate) {
+    const duplicates = await findDuplicatesForUser(user, body.phone);
+    if (duplicates.length) {
+      return NextResponse.json(
+        { error: "This mobile number is already in the CRM.", duplicates },
+        { status: 409 }
+      );
+    }
+  }
+
   // Creating on someone else's behalf is an assignment — see the leads route.
   const owner =
     body.owner && (await hasPermission(user, "team.reassign")) ? body.owner : user.id;
@@ -93,7 +81,7 @@ export async function POST(request: NextRequest) {
     name: body.name,
     phone: body.phone,
     email: body.email,
-    clientType: body.clientType,
+    clientType: clientType.value,
     interestedIn: body.interestedIn ?? [],
     owner,
     createdBy: user.id,

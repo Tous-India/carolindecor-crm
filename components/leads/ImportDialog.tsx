@@ -5,13 +5,17 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Download, Upload, X } from "lucide-react";
 import { validateImportFile } from "@/lib/fileLimits";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import type { DuplicateMatch } from "@/lib/duplicates";
+import { DuplicateMatchList } from "@/components/DuplicateWarning";
 
 type RowError = { row: number; message: string };
+type DuplicateDetail = { inFile: boolean; matches: DuplicateMatch[] };
 type Preview = {
   totalRows: number;
   validCount: number;
   errors: RowError[];
   duplicateRows: number[];
+  duplicateDetails?: Record<number, DuplicateDetail>;
   unmatchedOwners: string[];
   rows: Record<string, unknown>[];
 };
@@ -246,9 +250,9 @@ export function ImportDialog({
                       <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" />
                       <span>
                         {preview.duplicateRows.length} row
-                        {preview.duplicateRows.length === 1 ? "" : "s"} have a phone number that
-                        already exists. They will be imported as new leads unless you deselect
-                        them.
+                        {preview.duplicateRows.length === 1 ? "" : "s"} have a mobile number that
+                        is already in the CRM or repeats an earlier row. They will be imported as
+                        new {noun} unless you deselect them.
                       </span>
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -274,6 +278,23 @@ export function ImportDialog({
                         </label>
                       ))}
                     </div>
+                    {preview.duplicateDetails && (
+                      <ul className="mt-2 space-y-1.5">
+                        {preview.duplicateRows.map((r) => {
+                          const detail = preview.duplicateDetails?.[r];
+                          if (!detail) return null;
+                          return (
+                            <li key={r} className="text-[11px] text-ink-secondary">
+                              <span className="font-medium text-ink">Row {r}:</span>{" "}
+                              {detail.inFile && <span>repeats an earlier row in this file. </span>}
+                              {detail.matches.length > 0 && (
+                                <DuplicateMatchList matches={detail.matches} inline />
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
                   </div>
                 )}
 
@@ -299,8 +320,18 @@ export function ImportDialog({
               </>
             )}
 
-            {error && <p className="mt-3 text-sm text-danger">{error}</p>}
           </div>
+
+          {/* Outside the scroll, next to the buttons that caused it: at the
+              bottom of a long preview it would be out of sight. */}
+          {error && (
+            <p
+              role="alert"
+              className="shrink-0 border-t border-danger/20 bg-danger/5 px-5 py-2.5 text-sm text-danger"
+            >
+              {error}
+            </p>
+          )}
 
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-ink/10 px-5 py-3.5">
             <button

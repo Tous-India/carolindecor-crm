@@ -1,11 +1,15 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
 import { CLIENT_TYPES, INTERESTED_IN_OPTIONS } from "@/lib/constants";
 import { ActivitySchema } from "@/models/shared";
+import { normalisePhone } from "@/lib/phone";
 
 const CustomerSchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },
+    // Same as Lead.phoneNormalized: set by the hook below, indexed, not
+    // unique.
+    phoneNormalized: { type: String, index: true },
     email: { type: String, trim: true, lowercase: true },
     clientType: { type: String, enum: CLIENT_TYPES },
     // Same enum as Lead.interestedIn, and carried over on conversion so what
@@ -33,6 +37,13 @@ const CustomerSchema = new Schema(
 );
 
 CustomerSchema.index({ createdAt: -1 });
+
+// See the matching hook on Lead.
+CustomerSchema.pre("validate", function () {
+  if (this.isModified("phone") || this.phoneNormalized == null) {
+    this.phoneNormalized = normalisePhone(this.phone);
+  }
+});
 
 export type CustomerDoc = InferSchemaType<typeof CustomerSchema>;
 

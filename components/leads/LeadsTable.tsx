@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { StageQuickSelect } from "@/components/leads/StageQuickSelect";
 import { FollowUpDateCell } from "@/components/leads/FollowUpDateCell";
 import { HotIndicator, toggleHot } from "@/components/leads/HotToggle";
+import { LeadFlags } from "@/components/leads/LeadFlags";
 import { RowActionsMenu, type RowAction } from "@/components/RowActionsMenu";
 import { buildLeadActions } from "@/lib/recordActions";
 import { useBoundedTableHeight } from "@/lib/useBoundedTableHeight";
@@ -43,6 +44,7 @@ export function LeadsTable({
   onLogCall,
   onHotChanged,
   onOwnerChanged,
+  onToggleSpam,
   selection,
 }: {
   leads: LeadClient[];
@@ -70,6 +72,8 @@ export function LeadsTable({
   onHotChanged?: (updated: LeadClient) => void;
   /** Defaults to onStageChange — an owner change is just an updated lead. */
   onOwnerChanged?: (updated: LeadClient) => void;
+  /** "Mark as spam" / "Not spam". Omitted where the action isn't offered. */
+  onToggleSpam?: (lead: LeadClient) => void;
   /** Omitted entirely when the caller doesn't support bulk selection. */
   selection?: {
     selectedIds: string[];
@@ -93,6 +97,7 @@ export function LeadsTable({
       onToggleHot: (l) => void toggleHot(l, onHotChanged ?? onStageChange),
       onConvert,
       onViewCustomer,
+      onToggleSpam,
     });
   }
 
@@ -240,6 +245,7 @@ export function LeadsTable({
                       <HotIndicator hot={lead.isHot} />
                     </span>
                     <span className="line-clamp-2">{lead.name}</span>
+                    <LeadFlags lead={lead} />
                   </span>
                 </td>
                 <td className="w-px whitespace-nowrap px-4 py-2.5 font-mono text-ink-secondary">

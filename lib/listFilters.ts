@@ -1,0 +1,102 @@
+import "server-only";
+import { customerScopeFilter, leadScopeFilter, type SessionUser } from "@/lib/session";
+import { hasPermission } from "@/lib/permissions.server";
+import { excludeConverted } from "@/lib/convertedLeads";
+import { buildSearchFilter, cleanSearch } from "@/lib/search";
+import { NOT_SPAM, ONLY_SPAM } from "@/lib/spamFilter";
+import { UNASSIGNED_OWNER } from "@/lib/constants";
+
+/**
+ * The filters behind each list, built once and used by both the list route
+ * and the "Current view" export. They had already drifted apart — the export
+ * kept Won leads the list hid, and ignored the customers date range — and
+ * search and the spam view would have widened the gap.
+ *
+ * Scope always comes first and is never loosened: search and filters narrow
+ * what a user can see, they can't reach past it.
+ */
+
+function andInto(filter: Record<string, unknown>, clause: Record<string, unknown> | null) {
+  if (!clause) return;
+  filter.$and = [...((filter.$and as unknown[]) ?? []), clause];
+}
+
+/** "spam" for the Spam view, otherwise the normal working list. */
+export function leadView(params: URLSearchParams): "spam" | "list" {
+  return params.get("view") === "spam" ? "spam" : "list";
+}
+
+export async function buildLeadListFilter(user: SessionUser, params: URLSearchParams) {
+  const filter: Record<string, unknown> = { ...(await leadScopeFilter(user)) };
+  const view = leadView(params);
+  const q = cleanSearch(params.get("q"));
+
+  const stage = params.get("stage");
+  if (stage) filter.stage = stage;
+  for (const key of ["source", "clientType", "interestedIn"] as const) {
+    const value = params.get(key);
+    if (value) filter[key] = value;
+  }
+
+  // Filtering by owner is only meaningful for someone who can see other
+  // people's leads; without view_all the scope filter above already pins
+  // owner to the current user and this would be a way to probe it.
+  if (await hasPermission(user, "leads.view_all")) {
+    const owner = params.get("owner");
+    // "unassigned" is a sentinel, not an id. Matching null covers both an
+    // explicit null and rows predating the nullable schema.
+    if (owner === UNASSIGNED_OWNER) filter.owner = null;
+    else if (owner) filter.owner = owner;
+  }
+
+  Object.assign(filter, view === "spam" ? ONLY_SPAM : NOT_SPAM);
+  andInto(filter, buildSearchFilter(q));
+
+  // The working list hides leads that are done: converted ones (by the
+  // customer LINK — see lib/convertedLeads) and ones marked Won. Two
+  // exceptions keep them findable:
+  //  - a search. Looking someone up by name or number has to find them
+  //    whether or not they've closed, or the search lies.
+  //  - an explicit ?stage=, which no tab sends for Won but which is honoured
+  //    rather than walled off.
+  // The Spam view skips this too: a spam lead can't be converted or won.
+  if (view === "list" && !q) {
+    Object.assign(filter, await excludeConverted(filter));
+    if (!stage) filter.stage = { $ne: "Won" };
+  }
+
+  return filter;
+}
+
+export async function buildCustomerListFilter(user: SessionUser, params: URLSearchParams) {
+  const filter: Record<string, unknown> = { ...(await customerScopeFilter(user)) };
+
+  const clientType = params.get("clientType");
+  if (clientType) filter.clientType = clientType;
+
+  // Matches if the array contains the value — Mongo treats an equality test
+  // on an array as "contains".
+  const interestedIn = params.get("interestedIn");
+  if (interestedIn) filter.interestedIn = interestedIn;
+
+  if (await hasPermission(user, "customers.view_all")) {
+    const owner = params.get("owner");
+    if (owner === UNASSIGNED_OWNER) filter.owner = null;
+    else if (owner) filter.owner = owner;
+  }
+
+  // Created-date window. The bounds arrive as YYYY-MM-DD; `createdAt` is a
+  // full timestamp, so the upper bound is widened to the end of that UTC day
+  // or "Today" would return nothing.
+  const from = params.get("from");
+  const to = params.get("to");
+  if (from || to) {
+    const range: Record<string, Date> = {};
+    if (from) range.$gte = new Date(`${from}T00:00:00.000Z`);
+    if (to) range.$lte = new Date(`${to}T23:59:59.999Z`);
+    filter.createdAt = range;
+  }
+
+  andInto(filter, buildSearchFilter(params.get("q")));
+  return filter;
+}

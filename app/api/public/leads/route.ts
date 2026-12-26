@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+import type { Types } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { User } from "@/models/User";
 import { adminIds, createNotifications } from "@/lib/notifications";
 import type { InterestedIn } from "@/lib/constants";
+import { normalisePhone } from "@/lib/phone";
+import { detectSpam } from "@/lib/spam";
+import { findDuplicateRecords } from "@/lib/duplicates.server";
+import { NOT_SPAM } from "@/lib/spamFilter";
 
 /**
  * Website enquiry intake — the public form on carolindecor.com posts here.
@@ -19,8 +24,15 @@ import type { InterestedIn } from "@/lib/constants";
  *  - It is meant to be called SERVER-to-SERVER, from PHP. There are
  *    deliberately no CORS headers: browsers cannot call it, which is what
  *    keeps the key out of page source where anyone could read it.
- *  - It never reports whether a phone number is already known. Answering
- *    that would turn the form into a lookup tool for the customer list.
+ *  - It never reports whether a phone number is already known, or whether
+ *    the enquiry was flagged as spam. Answering either would turn the form
+ *    into a lookup tool for the customer list, or teach a bot what to avoid.
+ *
+ * Nothing that passes authentication is silently thrown away. Spam —
+ * a filled honeypot, a link in the message, a number that isn't a valid
+ * Indian mobile — is SAVED with isSpam and its reasons, kept out of the
+ * lists, counts and notifications, and shown in the Spam view where a
+ * wrongly flagged enquiry can be put back with one click.
  */
 
 /** Requests per IP per window. Generous for humans, useless for a bot. */
@@ -62,19 +74,6 @@ function secretMatches(provided: string, expected: string) {
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
-}
-
-/**
- * Indian mobile numbers arrive as "+91 90341 88816", "09034188816", or
- * "9034188816" depending on how the visitor types them. Reduced to the bare
- * 10 digits so the duplicate check below actually matches, and so the CRM
- * doesn't end up with three spellings of one customer.
- */
-function normalisePhone(raw: string) {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
-  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
-  return digits;
 }
 
 /**
@@ -121,12 +120,13 @@ export async function POST(request: NextRequest) {
 
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-  // Honeypot: a field hidden from humans that bots fill in anyway. Answered
-  // with a plain 200 rather than an error, so a bot gets no signal that it
-  // was caught and no reason to retry differently.
-  if (str(body.website) || str(body.company_url)) {
-    return NextResponse.json({ ok: true }, { status: 200 });
-  }
+  // Honeypot: a field hidden from humans that bots fill in anyway. It used to
+  // end the request here with a silent 200. It is now saved as spam instead,
+  // because browser autofill fills hidden fields too, and a real customer
+  // whose browser did that would otherwise vanish without trace. The
+  // response is identical to a clean enquiry's, so a bot still learns
+  // nothing.
+  const honeypot = !!(str(body.website) || str(body.company_url));
 
   const name = str(body.name);
   const phoneRaw = str(body.phone);
@@ -136,12 +136,16 @@ export async function POST(request: NextRequest) {
   const message = str(body.message);
   const page = str(body.page);
 
-  if (!name || !phone) {
+  // The only refusals left: a lead needs a name and something in the phone
+  // field. That is a 400 the PHP side sees, not a silent drop. A phone
+  // that isn't a valid mobile ("NA", eight digits, a foreign number) is no
+  // longer refused — it is saved and flagged.
+  if (!name || !phoneRaw) {
     return NextResponse.json({ error: "name and phone are required" }, { status: 400 });
   }
-  if (phone.length < 7 || phone.length > 15) {
-    return NextResponse.json({ error: "phone does not look like a number" }, { status: 400 });
-  }
+
+  const spamReasons = detectSpam({ phone, name, message, honeypot });
+  const isSpam = spamReasons.length > 0;
 
   await connectDB();
 
@@ -170,24 +174,49 @@ export async function POST(request: NextRequest) {
     by: author._id,
   };
 
-  // The same person submitting twice in a day is one enquiry, not two. Common
-  // enough to be worth handling: a double-click, or a follow-up submission
-  // after remembering a detail. The second lands on the existing lead's
-  // timeline so nothing is lost, and the sales list stays clean.
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const existing = await Lead.findOne({ phone, createdAt: { $gte: since } }).sort({
-    createdAt: -1,
-  });
+  // The same person submitting twice in a day is one enquiry, not two — a
+  // double-click, or a second submission after remembering a detail. The
+  // repeat lands on the existing lead's timeline and the list stays clean.
+  //
+  // Only clean into clean. A genuine enquiry is never folded into a lead
+  // sitting in the Spam view (nobody would see it), and a spam submission is
+  // never folded into a real lead (it would hide there). Either way a new
+  // lead is created instead.
+  if (!isSpam && phone) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const existing = await Lead.findOne({
+      $or: [{ phoneNormalized: phone }, { phoneNormalized: { $exists: false }, phone }],
+      createdAt: { $gte: since },
+      ...NOT_SPAM,
+    }).sort({ createdAt: -1 });
 
-  if (existing) {
-    existing.activityLog.push(note);
-    await existing.save();
-    return NextResponse.json({ ok: true, deduplicated: true }, { status: 200 });
+    if (existing) {
+      existing.activityLog.push(note);
+      await existing.save();
+      return NextResponse.json({ ok: true, deduplicated: true }, { status: 200 });
+    }
+  }
+
+  // An older lead or a customer with this number: still a new lead (a past
+  // customer enquiring about a wardrobe is new business), but flagged and
+  // pointed at the match. The note deliberately names neither the record nor
+  // its owner — whoever this lead is assigned to later may not be allowed to
+  // see it; the link is resolved per viewer when the lead is opened.
+  let duplicateOf: { kind: "lead" | "customer"; id: Types.ObjectId } | null = null;
+  if (phone) {
+    const { leads, customers } = await findDuplicateRecords(phone);
+    if (customers[0]) duplicateOf = { kind: "customer", id: customers[0]._id as Types.ObjectId };
+    else if (leads[0]) duplicateOf = { kind: "lead", id: leads[0]._id as Types.ObjectId };
+  }
+  if (duplicateOf) {
+    note.text += `\nPossible duplicate: this number matches an existing ${duplicateOf.kind}.`;
   }
 
   const lead = await Lead.create({
     name,
-    phone,
+    // The bare ten digits when the number is recognisable; otherwise what was
+    // typed, so a flagged lead still shows what the visitor entered.
+    phone: phone || phoneRaw.slice(0, 40),
     email: email || undefined,
     source: "Website",
     stage: "New",
@@ -196,9 +225,18 @@ export async function POST(request: NextRequest) {
     // Unassigned filter plus the dashboard count are what make that visible
     // — quietly handing it to the admin would hide a lead nobody is working.
     owner: null,
+    isSpam,
+    spamReasons,
+    duplicateOf,
     activityLog: [note],
     createdBy: author._id,
   });
+
+  // Spam is kept out of notifications: it would train people to ignore the
+  // bell. The count on the Spam tab is how it gets looked at instead.
+  if (isSpam) {
+    return NextResponse.json({ ok: true, id: String(lead._id) }, { status: 201 });
+  }
 
   // Notifying is best-effort: a failure here must not lose the enquiry, which
   // is already saved above.

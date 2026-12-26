@@ -1,5 +1,5 @@
 import "server-only";
-import { AuditLog, type AuditAction } from "@/models/AuditLog";
+import { AuditLog, type AuditAction, type AuditRecordKind } from "@/models/AuditLog";
 
 /**
  * Writes an audit row.
@@ -26,4 +26,37 @@ export async function recordAudit(input: {
     targetEmail: input.target.email,
     detail: input.detail ?? "",
   });
+}
+
+const DELETE_ACTION: Record<AuditRecordKind, AuditAction> = {
+  lead: "lead_deleted",
+  customer: "customer_deleted",
+  project: "project_deleted",
+  service_request: "service_request_deleted",
+};
+
+/**
+ * One audit row per deleted record.
+ *
+ * Call it with what was read BEFORE the delete — afterwards there is nothing
+ * left to read a name from. Like recordAudit, a failure is not swallowed.
+ */
+export async function recordDeletions(input: {
+  kind: AuditRecordKind;
+  actor: { id: string; email?: string | null };
+  records: { id: unknown; label: string; detail?: string }[];
+}) {
+  if (input.records.length === 0) return;
+  await AuditLog.insertMany(
+    input.records.map((r) => ({
+      action: DELETE_ACTION[input.kind],
+      actor: input.actor.id,
+      // Required on the schema, and an empty string fails "required".
+      actorEmail: input.actor.email || "(unknown)",
+      recordKind: input.kind,
+      recordId: r.id,
+      recordLabel: r.label,
+      detail: r.detail ?? "",
+    }))
+  );
 }

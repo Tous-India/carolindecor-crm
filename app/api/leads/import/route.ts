@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { MAX_IMPORT_ROWS, type ParsedRow } from "@/lib/importLeads";
 import type { ClientType, InterestedIn, Source, Stage } from "@/lib/constants";
+import { stageTimestamps } from "@/lib/leadStage";
 
 /**
  * Creates the confirmed rows. One request for the whole batch, not one per
@@ -50,6 +51,15 @@ export async function POST(request: NextRequest) {
   for (const r of rows) {
     try {
       const owner = (r.ownerEmail && ownerByEmail.get(r.ownerEmail.toLowerCase())) || user!.id;
+      const stage = (r.stage || "New") as Stage;
+      // A row arriving as Won or Lost gets its date the same way an edit
+      // would. The spreadsheet carries no win date, so it is the import.
+      const { lostAt, wonAt } = stageTimestamps({
+        previous: null,
+        next: stage,
+        current: {},
+        isConverted: false,
+      });
       await Lead.create({
         name: r.name,
         phone: r.phone,
@@ -59,7 +69,9 @@ export async function POST(request: NextRequest) {
         clientType: r.clientType as ClientType | undefined,
         interestedIn: (r.interestedIn ?? []) as InterestedIn[],
         source: r.source as Source,
-        stage: (r.stage || "New") as Stage,
+        stage,
+        lostAt,
+        wonAt,
         owner,
         createdBy: user!.id,
         estimatedBudget: r.estimatedBudget,

@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "seed": "tsx scripts/seed.ts",
     "seed:permissions": "tsx scripts/seed-permissions.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",
@@ -42,6 +44,7 @@
     "eslint-config-next": "16.2.12",
     "tailwindcss": "^4",
     "tsx": "^4.23.1",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.7"
   }
 }

@@ -20,6 +20,8 @@ import { InterestedInPicker } from "@/components/InterestedInPicker";
 import { SelectField, toOptions } from "@/components/SelectField";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import { DuplicateWarning, FormFooterMessages } from "@/components/DuplicateWarning";
+import type { DuplicateMatch } from "@/lib/duplicates";
 
 const EMPTY_FORM = {
   name: "",
@@ -76,16 +78,25 @@ export function AddLeadModal({
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Matches the server reported for this number. Cleared as soon as the
+  // number changes, so the warning always describes what is in the field.
+  const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
-  useEffect(() => {
-    if (open) {
+  // Start fresh each time the dialog opens (or opens on a different lead).
+  // Done while rendering, not in an effect, so the first frame of the dialog
+  // already shows the right values instead of the previous ones.
+  const openKey = open ? (lead?._id ?? "new") : null;
+  const [lastOpenKey, setLastOpenKey] = useState<string | null>(null);
+  if (openKey !== lastOpenKey) {
+    setLastOpenKey(openKey);
+    if (openKey) {
       setForm(lead ? formFromLead(lead) : EMPTY_FORM);
       setError(null);
+      setDuplicates(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, lead?._id]);
+  }
 
   useEffect(() => {
     if (open && isAdmin) {
@@ -160,6 +171,10 @@ export function AddLeadModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await save(false);
+  }
+
+  async function save(allowDuplicate: boolean) {
     setError(null);
     setSubmitting(true);
 
@@ -169,6 +184,7 @@ export function AddLeadModal({
         ? Number(form.estimatedBudget)
         : undefined,
       owner: isAdmin && form.owner ? form.owner : undefined,
+      allowDuplicate,
     };
 
     const res = await fetch(isEdit ? `/api/leads/${lead!._id}` : "/api/leads", {
@@ -181,9 +197,15 @@ export function AddLeadModal({
 
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
+      // A known number: show the matches and let the user decide.
+      if (res.status === 409 && Array.isArray(data.duplicates)) {
+        setDuplicates(data.duplicates);
+        return;
+      }
       setError(data.error ?? `Failed to ${isEdit ? "save" : "create"} lead.`);
       return;
     }
+    setDuplicates(null);
 
     const data = await res.json();
 
@@ -201,6 +223,8 @@ export function AddLeadModal({
     setToast("Lead added");
     setOpen(false);
   }
+
+  const hasDuplicates = !!duplicates && duplicates.length > 0;
 
   const inputClass =
     "mt-1 block w-full rounded-brand border border-ink/10 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
@@ -267,7 +291,12 @@ export function AddLeadModal({
                           <input
                             required
                             value={form.phone}
-                            onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                            onChange={(e) => {
+                              setForm((f) => ({ ...f, phone: e.target.value }));
+                              setDuplicates(null);
+                            }}
+                            aria-invalid={hasDuplicates || undefined}
+                            aria-describedby={hasDuplicates ? "lead-phone-duplicate" : undefined}
                             className={inputClass}
                           />
                         </div>
@@ -375,9 +404,25 @@ export function AddLeadModal({
                           onToggle={toggleInterestedIn}
                         />
                       </div>
-
-                      {error && <p className="text-sm text-danger">{error}</p>}
                     </div>
+
+                    {(hasDuplicates || error) && (
+                      <FormFooterMessages>
+                        {hasDuplicates && (
+                          <DuplicateWarning
+                            id="lead-phone-duplicate"
+                            matches={duplicates!}
+                            busy={submitting}
+                            onSaveAnyway={() => void save(true)}
+                          />
+                        )}
+                        {error && (
+                          <p role="alert" className="text-sm text-danger">
+                            {error}
+                          </p>
+                        )}
+                      </FormFooterMessages>
+                    )}
 
                     <div className="flex shrink-0 items-center justify-end gap-2 border-t border-ink/10 px-6 py-3">
                       <Dialog.Close asChild>

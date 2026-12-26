@@ -45,3 +45,6 @@ next-env.d.ts
 
 # Ledger of ids written by scripts/seed-demo.ts (local demo data only)
 scripts/.demo-seed-ids.json
+
+# Source workbooks with real customer data (Phase 5 import). Never commit.
+/private/

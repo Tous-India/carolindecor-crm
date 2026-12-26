@@ -4,7 +4,6 @@ import { connectDB } from "@/lib/db";
 import { Customer, type CustomerDoc } from "@/models/Customer";
 import { Project } from "@/models/Project";
 import { getSessionUser, customerScopeFilter } from "@/lib/session";
-import { hasPermission } from "@/lib/permissions.server";
 import {
   buildCsv,
   buildXlsx,
@@ -14,7 +13,8 @@ import {
   type Column,
 } from "@/lib/exportFile";
 import type { OwnerRef } from "@/lib/types";
-import { UNASSIGNED_LABEL, UNASSIGNED_OWNER } from "@/lib/constants";
+import { UNASSIGNED_LABEL } from "@/lib/constants";
+import { buildCustomerListFilter } from "@/lib/listFilters";
 
 type Row = CustomerDoc & {
   _id: import("mongoose").Types.ObjectId;
@@ -48,22 +48,12 @@ export async function GET(request: NextRequest) {
   const format = params.get("format") === "xlsx" ? "xlsx" : "csv";
   const scope = params.get("scope") === "all" ? "all" : "view";
 
-  const filter: Record<string, unknown> = { ...(await customerScopeFilter(user)) };
-
-  if (scope === "view") {
-    const clientType = params.get("clientType");
-    if (clientType) filter.clientType = clientType;
-    const interestedIn = params.get("interestedIn");
-    if (interestedIn) filter.interestedIn = interestedIn;
-    if (await hasPermission(user, "customers.view_all")) {
-      const owner = params.get("owner");
-      // Without this the sentinel would be cast to an ObjectId and throw —
-      // the export of a view filtered to Unassigned is exactly the case
-      // someone reaches for when cleaning up after a removal.
-      if (owner === UNASSIGNED_OWNER) filter.owner = null;
-      else if (owner) filter.owner = owner;
-    }
-  }
+  // Same builder as the list, so "Current view" includes its date window and
+  // search — the old copy here had quietly ignored the date range.
+  const filter =
+    scope === "view"
+      ? await buildCustomerListFilter(user, params)
+      : { ...(await customerScopeFilter(user)) };
 
   const customers = (await Customer.find(filter as QueryFilter<CustomerDoc>)
     .sort({ createdAt: -1 })

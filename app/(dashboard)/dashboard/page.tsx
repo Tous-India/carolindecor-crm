@@ -28,7 +28,12 @@ import { formatDate, humaniseDatesInText } from "@/lib/formatDate";
 
 type DashboardData = {
   metrics: {
-    totalLeads: number;
+    /** Every non-spam lead in scope, converted included — see lib/leadMetrics. */
+    allLeads: number;
+    /** Not Won, not Lost, not converted, not spam. */
+    openLeads: number;
+    wonLeads: number;
+    conversionRate: number;
     hotLeads: number;
     leadsThisMonth: number;
     totalCustomers: number;
@@ -85,15 +90,19 @@ function MetricCard({
   label,
   value,
   pastel,
+  note,
 }: {
   label: string;
   value: string;
   pastel: "mint" | "peach" | "sky" | "blush" | "butter";
+  /** One short line under the figure, for a card that needs qualifying. */
+  note?: string;
 }) {
   return (
     <Card pastel={pastel}>
       <p className="text-xs font-medium uppercase tracking-wide text-ink-secondary">{label}</p>
       <p className="mt-1 font-mono text-2xl font-semibold text-ink">{value}</p>
+      {note && <p className="mt-0.5 text-xs text-ink-secondary">{note}</p>}
     </Card>
   );
 }
@@ -170,15 +179,21 @@ export default function DashboardPage() {
       <RefreshBar active={isRefreshing} />
       <h1 className="font-heading text-xl font-semibold text-ink">Dashboard</h1>
 
-      {/* Metrics — 1 col mobile, 2 at md, 4 at lg.
-          7 cards means the last row is short. Grid items keep their column
-          width rather than stretching, so a partial row looks like a partial
-          row instead of three oversized cards. gap-3 rather than gap-4 buys
-          the width the fourth column needs at 1280px. */}
-      {/* Two per row on phones, four from lg. One per row wasted most of
-          the width and pushed the rest of the dashboard below the fold. */}
+      {/* Metrics — two per row on phones, four from lg: eight cards, two
+          full rows. One per row wasted most of the width and pushed the rest
+          of the dashboard below the fold. gap-3 rather than gap-4 buys the
+          width the fourth column needs at 1280px. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <MetricCard label="Total Leads" value={String(metrics.totalLeads)} pastel="sky" />
+        {/* Open vs All: the working pipeline, and everything ever acquired.
+            All Leads is higher than the All Leads page, which hides Won and
+            converted leads — the card counts them, because they were won. */}
+        <MetricCard label="Open Leads" value={String(metrics.openLeads)} pastel="sky" />
+        <MetricCard
+          label="All Leads"
+          value={String(metrics.allLeads)}
+          pastel="mint"
+          note="Includes won and converted"
+        />
         <MetricCard label="Hot Leads" value={String(metrics.hotLeads)} pastel="peach" />
         <MetricCard
           label="Leads This Month"

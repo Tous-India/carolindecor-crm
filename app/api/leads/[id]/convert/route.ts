@@ -5,6 +5,7 @@ import { Customer } from "@/models/Customer";
 import { getSessionUser, leadScopeFilter, requireRecordOwnership } from "@/lib/session";
 import { convertLeadToCustomer } from "@/lib/convertLead";
 import { requirePermission } from "@/lib/permissions.server";
+import { lastWonEntryDate, stageChangeText, stageTimestamps } from "@/lib/leadStage";
 
 export async function POST(
   _request: NextRequest,
@@ -26,6 +27,18 @@ export async function POST(
   const notMine = await requireRecordOwnership(user, lead.owner, "leads.edit_any");
   if (notMine) return notMine;
 
+  // A spam enquiry has to be cleared with "Not spam" first. Converting it
+  // straight from the Spam view would create a customer nobody vetted.
+  if (lead.isSpam) {
+    return NextResponse.json(
+      { error: "This lead is marked as spam. Mark it as not spam before converting it." },
+      { status: 409 }
+    );
+  }
+
+  // NOTE: conversion currently works from any stage, New included, and sets
+  // the stage to Won without asking for a deal value. Phase 3 puts it under
+  // the same rules as moving to Won.
   const { customerId, created } = await convertLeadToCustomer(lead, user.id);
 
   if (!created) {
@@ -40,11 +53,21 @@ export async function POST(
     lead.stage = "Won";
     lead.activityLog.push({
       type: "stage_change",
-      text: `Stage changed from ${previousStage} to Won`,
+      text: stageChangeText(previousStage, "Won"),
       date: new Date(),
       by: user.id,
     });
   }
+  const { lostAt, wonAt } = stageTimestamps({
+    previous: previousStage,
+    next: "Won",
+    current: { lostAt: lead.lostAt, wonAt: lead.wonAt },
+    isConverted: true,
+  });
+  lead.lostAt = lostAt;
+  // Already Won but missing a date (marked Won before dates were kept): take
+  // it from the timeline, and only fall back to now if there is none.
+  lead.wonAt = wonAt ?? lastWonEntryDate(lead.activityLog) ?? new Date();
   await lead.save();
 
   const customer = await Customer.findById(customerId);

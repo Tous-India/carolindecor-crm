@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
-import { Download, Flame, Plus, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Download, Flame, Plus, ShieldAlert, SlidersHorizontal, Upload, X } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { AddLeadModal } from "@/components/leads/AddLeadModal";
 import { LeadDetailModal } from "@/components/leads/LeadDetailModal";
@@ -36,6 +36,8 @@ import { onLeadCreated } from "@/lib/leadEvents";
 import { useCachedResource } from "@/lib/useCachedResource";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import type { LeadClient, TeamMember } from "@/lib/types";
+import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
+import { setLeadSpam } from "@/components/leads/spamActions";
 
 // Stable identity: a fresh [] each render would be a new "empty" value every
 // time and defeat the cache's change detection.
@@ -65,7 +67,14 @@ export default function AllLeadsPage() {
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // "Hot" shares the stage tab row but filters on the flag, not the stage.
-  const [selectedStage, setSelectedStage] = useState<Stage | "All" | "Hot">("All");
+  // "Spam" is a different list altogether, fetched from the server's Spam
+  // view rather than filtered out of this one.
+  const [selectedStage, setSelectedStage] = useState<Stage | "All" | "Hot" | "Spam">("All");
+  const inSpamView = selectedStage === "Spam";
+  // Server-side search by name, mobile or email. Debounced so typing a
+  // number doesn't fire a request per digit.
+  const [search, setSearch] = useState("");
+  const q = useDebouncedValue(search.trim(), 300);
   const [viewLeadId, setViewLeadId] = useState<string | null>(null);
   const [editLead, setEditLead] = useState<LeadClient | null>(null);
   const [viewCustomerId, setViewCustomerId] = useState<string | null>(null);
@@ -88,13 +97,18 @@ export default function AllLeadsPage() {
 
   // Each filter combination is its own cache key, so going back to a filter
   // you've already used renders instantly and revalidates underneath.
-  const filterQuery = useMemo(() => {
+  const baseQuery = useMemo(() => {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
       if (value) params.set(key, value);
     });
+    if (q) params.set("q", q);
     return params.toString();
-  }, [filters]);
+  }, [filters, q]);
+  // What the visible list (and "Current view" export) is fetched with.
+  const filterQuery = inSpamView
+    ? [baseQuery, "view=spam"].filter(Boolean).join("&")
+    : baseQuery;
 
   const {
     data: leads,
@@ -103,13 +117,49 @@ export default function AllLeadsPage() {
     refresh,
     mutate: setLeads,
   } = useCachedResource<LeadClient[]>(
-    `leads:${filterQuery}`,
+    `leads:${baseQuery}`,
     (signal) =>
-      fetch(`/api/leads?${filterQuery}`, { signal })
+      fetch(`/api/leads?${baseQuery}`, { signal })
         .then((res) => res.json())
         .then((data) => data.leads ?? []),
     EMPTY_LEADS
   );
+
+  // The Spam view's own list — only fetched while its tab is open; the idle
+  // key resolves to nothing without a request.
+  const {
+    data: spamLeads,
+    refresh: refreshSpam,
+    mutate: setSpamLeads,
+  } = useCachedResource<LeadClient[]>(
+    inSpamView ? `leads:spam:${baseQuery}` : "leads:spam:idle",
+    (signal) =>
+      inSpamView
+        ? fetch(`/api/leads?${baseQuery}&view=spam`, { signal })
+            .then((res) => res.json())
+            .then((data) => data.leads ?? [])
+        : Promise.resolve(EMPTY_LEADS),
+    EMPTY_LEADS
+  );
+
+  // Always shown on the Spam tab, so a wrongly flagged enquiry gets noticed.
+  const { data: spamCount, refresh: refreshSpamCount } = useCachedResource<number>(
+    "leads:spam-count",
+    (signal) =>
+      fetch("/api/leads/spam-count", { signal })
+        .then((res) => res.json())
+        .then((data) => (typeof data.count === "number" ? data.count : 0)),
+    0
+  );
+
+  /** Edits merge into whichever list is on screen. */
+  const setVisible = inSpamView ? setSpamLeads : setLeads;
+
+  function refreshAll() {
+    refresh();
+    refreshSpam();
+    refreshSpamCount();
+  }
 
   useEffect(() => onLeadCreated(() => refresh()), [refresh]);
 
@@ -139,10 +189,11 @@ export default function AllLeadsPage() {
   const hotCount = useMemo(() => sortedLeads.filter((l) => l.isHot).length, [sortedLeads]);
 
   const filteredLeads = useMemo(() => {
+    if (selectedStage === "Spam") return spamLeads;
     if (selectedStage === "All") return sortedLeads;
     if (selectedStage === "Hot") return sortedLeads.filter((l) => l.isHot);
     return sortedLeads.filter((l) => l.stage === selectedStage);
-  }, [sortedLeads, selectedStage]);
+  }, [sortedLeads, spamLeads, selectedStage]);
 
   // Selection tracks exactly what the filters currently show.
   const { selectedIds, selection, clear } = useBulkSelection(
@@ -173,13 +224,12 @@ export default function AllLeadsPage() {
     });
     if (!ok) return;
 
-    const previous = leads;
-    setLeads((ls) => ls.filter((l) => l._id !== lead._id));
+    setVisible((ls) => ls.filter((l) => l._id !== lead._id));
 
     const res = await fetch(`/api/leads/${lead._id}`, { method: "DELETE" });
 
     if (!res.ok) {
-      setLeads(previous);
+      refreshAll();
       return;
     }
 
@@ -212,6 +262,27 @@ export default function AllLeadsPage() {
     await refresh();
     setToast("Lead converted — customer record created. Moved to Customers.");
     setViewCustomerId(data.customer._id);
+  }
+
+  async function handleToggleSpam(lead: LeadClient) {
+    const toSpam = !lead.isSpam;
+    if (toSpam) {
+      const ok = await confirm({
+        title: `Mark "${lead.name}" as spam?`,
+        message:
+          "It moves to the Spam view and leaves every list, count and reminder. Nothing is deleted — Not spam puts it back.",
+        confirmLabel: "Mark as spam",
+      });
+      if (!ok) return;
+    }
+    const result = await setLeadSpam(lead, toSpam);
+    if ("error" in result) {
+      setToast({ text: result.error, tone: "danger" });
+      return;
+    }
+    // It has changed lists either way, so both reload.
+    refreshAll();
+    setToast(toSpam ? "Moved to Spam" : "Moved back to leads");
   }
 
   function tabClass(active: boolean, stage?: Stage) {
@@ -348,8 +419,31 @@ export default function AllLeadsPage() {
               {stage} ({counts[stage]})
             </button>
           ))}
+          {/* Last, and visually apart: not a stage but a separate list. The
+              count is always shown so flagged enquiries get looked at. */}
+          <button
+            type="button"
+            onClick={() => setSelectedStage("Spam")}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-brand px-3.5 py-1.5 text-sm font-medium transition-colors ${
+              inSpamView
+                ? "border border-transparent bg-danger text-white"
+                : "border border-ink/10 bg-white text-ink-secondary hover:bg-sidebar/40"
+            }`}
+          >
+            <ShieldAlert size={14} />
+            Spam ({spamCount})
+          </button>
         </div>
       </div>
+
+      {/* Search sits above the filters at every width — it's the one
+          control used on a phone as much as at a desk. */}
+      <SearchBox
+        value={search}
+        onChange={setSearch}
+        placeholder="Search name, mobile or email"
+        ariaLabel="Search leads"
+      />
 
       {/* Desktop filters — md and above */}
       <div className="hidden flex-wrap items-center gap-2 md:flex">
@@ -417,7 +511,7 @@ export default function AllLeadsPage() {
 
       {showSkeleton ? (
         <TableSkeleton rows={6} columns={7} />
-      ) : sortedLeads.length === 0 ? (
+      ) : sortedLeads.length === 0 && !inSpamView && !q && activeFilterCount === 0 ? (
         <EmptyState
           title="No leads yet"
           description="Add your first lead to get started."
@@ -427,9 +521,13 @@ export default function AllLeadsPage() {
             {filteredLeads.length === 0 ? (
               <div className="flex items-center justify-center rounded-brand border border-dashed border-ink/15 bg-white px-6 py-16 text-center">
                 <p className="text-sm text-ink-secondary">
-                  {selectedStage === "Hot"
-                    ? "No hot leads. Use the flame icon on a row to mark one."
-                    : "No leads in this stage."}
+                  {inSpamView
+                    ? "Nothing in Spam."
+                    : q
+                      ? `No leads match “${q}”.`
+                      : selectedStage === "Hot"
+                        ? "No hot leads. Use the flame icon on a row to mark one."
+                        : "No leads in this stage."}
                 </p>
               </div>
             ) : (
@@ -440,19 +538,22 @@ export default function AllLeadsPage() {
                 canReassign={canReassign}
                 members={members}
                 onOwnerChanged={(updated) =>
-                  setLeads((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
+                  setVisible((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
                 }
+                onToggleSpam={handleToggleSpam}
                 canDelete={canDeleteLeads}
-                showStageColumn={selectedStage === "All" || selectedStage === "Hot"}
+                showStageColumn={
+                  selectedStage === "All" || selectedStage === "Hot" || selectedStage === "Spam"
+                }
                 onView={setViewLeadId}
                 onEdit={setEditLead}
                 onDelete={handleDelete}
                 onStageChange={(updated) =>
                   // No stage hides a lead now, so every change is a merge.
-                  setLeads((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
+                  setVisible((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
                 }
                 onHotChanged={(updated) =>
-                  setLeads((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
+                  setVisible((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
                 }
                 onLogCall={(lead) =>
                   setCallTarget({
@@ -464,7 +565,7 @@ export default function AllLeadsPage() {
                   })
                 }
                 onFollowUpChanged={(updated) => {
-                  setLeads((ls) =>
+                  setVisible((ls) =>
                     ls.map((l) => (l._id === updated._id ? updated : l))
                   );
                   setToast("Follow-up date updated");
@@ -601,14 +702,14 @@ export default function AllLeadsPage() {
         selectedIds={selectedIds}
         members={members}
         note={
-          filteredLeads.length < sortedLeads.length
+          !inSpamView && filteredLeads.length < sortedLeads.length
             ? `Select all covers the ${filteredLeads.length} shown by the current filter, not all ${sortedLeads.length} leads.`
             : undefined
         }
         onClear={clear}
         onDone={(message, tone) => {
           clear();
-          refresh();
+          refreshAll();
           setToast(tone ? { text: message, tone } : message);
         }}
       />
@@ -630,9 +731,9 @@ export default function AllLeadsPage() {
         onOpenChange={(next) => {
           if (!next) setViewLeadId(null);
         }}
-        onChanged={refresh}
+        onChanged={refreshAll}
         onDeleted={(id) => {
-          setLeads((ls) => ls.filter((l) => l._id !== id));
+          setVisible((ls) => ls.filter((l) => l._id !== id));
           setToast("Lead deleted");
         }}
         onViewCustomer={setViewCustomerId}
@@ -653,7 +754,7 @@ export default function AllLeadsPage() {
           if (!next) setEditLead(null);
         }}
         onSaved={(updated) => {
-          setLeads((ls) => ls.map((l) => (l._id === updated._id ? updated : l)));
+          setVisible((ls) => ls.map((l) => (l._id === updated._id ? updated : l)));
           setEditLead(null);
           // Editing the stage no longer creates a customer, so there is no
           // conversion outcome to report here.
@@ -668,7 +769,7 @@ export default function AllLeadsPage() {
         }}
         onLogged={(updated, followUpUpdated) => {
           const lead = updated as unknown as LeadClient;
-          setLeads((ls) => ls.map((l) => (l._id === lead._id ? { ...l, ...lead } : l)));
+          setVisible((ls) => ls.map((l) => (l._id === lead._id ? { ...l, ...lead } : l)));
           setToast(
             followUpUpdated ? "Call logged and follow-up date updated" : "Call logged"
           );

@@ -87,6 +87,26 @@ export async function writableCustomerFilter(
 }
 
 /**
+ * The Project / ServiceRequest records a user may MODIFY, as a filter on
+ * their `customer` field. The bulk counterpart of findScoped… followed by
+ * requireRecordOwnership(customer.owner, "customers.edit_any"), which is
+ * what the single-record routes do: write access to a project is write
+ * access to its customer.
+ *
+ * ownedCustomerFilter is NOT enough here — it is the read scope, so a role
+ * holding customers.view_all without customers.edit_any would pass it for
+ * every customer's projects.
+ */
+export async function writableOwnedCustomerFilter(
+  user: SessionUser
+): Promise<Record<string, unknown>> {
+  const writable = await writableCustomerFilter(user);
+  if (Object.keys(writable).length === 0) return {};
+  const ids = await Customer.find(writable, "_id").lean();
+  return { customer: { $in: ids.map((c) => c._id) } };
+}
+
+/**
  * WRITE breadth — read access does not imply write access.
  *
  * A role can hold leads.view_all (see everything) without leads.edit_any

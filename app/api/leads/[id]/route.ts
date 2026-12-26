@@ -1,5 +1,6 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
+import { parseClientType } from "@/lib/clientType";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -8,6 +9,10 @@ import { hasPermission, requirePermission } from "@/lib/permissions.server";
 import { createNotification } from "@/lib/notifications";
 import { formatDateUTC } from "@/lib/formatDate";
 import { User } from "@/models/User";
+import { findDuplicatesForUser, resolveDuplicateOf } from "@/lib/duplicates.server";
+import { normalisePhone } from "@/lib/phone";
+import { stageChangeText, stageTimestamps } from "@/lib/leadStage";
+import { recordDeletions } from "@/lib/audit";
 
 export async function GET(
   _request: NextRequest,
@@ -25,7 +30,22 @@ export async function GET(
   );
   if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  return NextResponse.json({ lead });
+  // Resolved through this viewer's scope — a duplicate owned by someone else
+  // is reported as existing, with no name or link.
+  const [duplicate, customer] = await Promise.all([
+    resolveDuplicateOf(user, lead.duplicateOf),
+    Customer.findOne({ convertedFromLead: lead._id }, "_id").lean(),
+  ]);
+
+  return NextResponse.json({
+    lead: {
+      ...lead.toObject(),
+      duplicate,
+      // Same field the list carries, so the detail view offers "View linked
+      // customer" rather than "Convert" on a lead that's already converted.
+      convertedCustomerId: customer ? String(customer._id) : null,
+    },
+  });
 }
 
 export async function PATCH(
@@ -47,6 +67,39 @@ export async function PATCH(
   if (notMine) return notMine;
 
   const body = await request.json();
+
+  // "Select" arrives as "" and means "no client type": assigning undefined
+  // below clears the field. A value outside the list is a 400, not a 500.
+  if ("clientType" in body) {
+    const clientType = parseClientType(body.clientType);
+    if (!clientType.ok) {
+      return NextResponse.json({ error: clientType.error }, { status: 400 });
+    }
+    body.clientType = clientType.value;
+  }
+
+  // Only when the number actually changes. The form always sends `phone`,
+  // and re-warning about the same match on every save would teach people to
+  // click through the warning without reading it.
+  //
+  // The lead's own customer shares its number by construction, so it is
+  // excluded along with the lead itself.
+  const phoneChanged =
+    "phone" in body &&
+    normalisePhone(body.phone) !== (lead.phoneNormalized ?? normalisePhone(lead.phone));
+  if (phoneChanged && !body.allowDuplicate) {
+    const linked = await Customer.find({ convertedFromLead: lead._id }, "_id").lean();
+    const duplicates = await findDuplicatesForUser(user, body.phone, {
+      leadIds: [lead._id],
+      customerIds: linked.map((c) => c._id),
+    });
+    if (duplicates.length) {
+      return NextResponse.json(
+        { error: "This mobile number is already in the CRM.", duplicates },
+        { status: 409 }
+      );
+    }
+  }
 
   const allowedFields = [
     "name",
@@ -107,7 +160,7 @@ export async function PATCH(
   if (body.stage && body.stage !== previousStage) {
     lead.activityLog.push({
       type: "stage_change",
-      text: `Stage changed from ${previousStage} to ${body.stage}`,
+      text: stageChangeText(previousStage, body.stage),
       date: new Date(),
       by: user.id,
     });
@@ -141,13 +194,6 @@ export async function PATCH(
     }
   }
 
-  // Track when a lead entered the Lost stage — the 15-day document cleanup
-  // measures from here. Cleared if it moves back out of Lost.
-  if (lead.stage === "Lost" && !lead.lostAt) {
-    lead.lostAt = new Date();
-  } else if (lead.stage !== "Lost" && lead.lostAt) {
-    lead.lostAt = null;
-  }
 
   // Changing the stage has NO side effects. "Won" used to auto-create a
   // Customer from here; it doesn't any more. It is a label like every other
@@ -160,6 +206,17 @@ export async function PATCH(
   let conversion: { customerId: string; created: boolean } | null = null;
   const existing = await Customer.findOne({ convertedFromLead: lead._id }, "_id");
   if (existing) conversion = { customerId: String(existing._id), created: false };
+
+  // lostAt / wonAt follow the stage — see lib/leadStage. A converted lead
+  // keeps its win date even if its stage is edited afterwards.
+  const { lostAt, wonAt } = stageTimestamps({
+    previous: previousStage,
+    next: lead.stage ?? "New",
+    current: { lostAt: lead.lostAt, wonAt: lead.wonAt },
+    isConverted: !!existing,
+  });
+  lead.lostAt = lostAt;
+  lead.wonAt = wonAt;
 
   await lead.save();
 
@@ -203,12 +260,21 @@ export async function DELETE(
   const { id } = await params;
   await connectDB();
 
-  const lead = await Lead.findOne({ _id: id, ...(await leadScopeFilter(user)) }, "owner");
+  const lead = await Lead.findOne(
+    { _id: id, ...(await leadScopeFilter(user)) },
+    "owner name phone stage"
+  );
   if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const notMine = await requireRecordOwnership(user, lead.owner, "leads.edit_any");
   if (notMine) return notMine;
 
+  // Written first: if the trail can't be recorded, the delete doesn't happen.
+  await recordDeletions({
+    kind: "lead",
+    actor: { id: user.id, email: user.email },
+    records: [{ id: lead._id, label: lead.name, detail: `Stage: ${lead.stage}` }],
+  });
   await Lead.deleteOne({ _id: lead._id });
 
   return NextResponse.json({ ok: true });

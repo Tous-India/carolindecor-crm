@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Lead } from "@/models/Lead";
 import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
+import { importDuplicateReport } from "@/lib/duplicates.server";
 import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_ROWS,
@@ -72,18 +72,18 @@ export async function POST(request: NextRequest) {
   const knownEmails = new Set(owners.map((o) => String(o.email).toLowerCase()));
   const unmatchedOwners = emails.filter((e) => !knownEmails.has(e.toLowerCase()));
 
-  // Duplicates are imported, not blocked — but the count is shown so it is a
-  // deliberate choice rather than a silent one.
-  const phones = valid.map((v) => v.phone);
-  const existing = await Lead.find({ phone: { $in: phones } }, "phone").lean();
-  const existingPhones = new Set(existing.map((e) => String(e.phone)));
-  const duplicateRows = valid.filter((v) => existingPhones.has(v.phone)).map((v) => v.row);
+  // Duplicates are imported, not blocked — but each one is listed, with a
+  // link to the existing record where this user may open it. Numbers are
+  // compared normalised, against leads AND customers, and against earlier
+  // rows of the same file.
+  const { duplicateRows, duplicateDetails } = await importDuplicateReport(user!, valid);
 
   return NextResponse.json({
     totalRows: raw.length,
     validCount: valid.length,
     errors,
     duplicateRows,
+    duplicateDetails,
     unmatchedOwners,
     rows: valid,
   });

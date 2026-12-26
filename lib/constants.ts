@@ -161,6 +161,27 @@ export const SOURCES = [
 export type Source = (typeof SOURCES)[number];
 
 /**
+ * Why a lead sits in the Spam view.
+ *
+ * The first three are set automatically by the website intake; "manual" is a
+ * person pressing "Mark as spam". Spam is never deleted or dropped — it is
+ * kept out of the working lists, the counts and the notifications, and a
+ * single "Not spam" puts it back.
+ *
+ * "honeypot" is deliberately kept rather than discarded: browser autofill can
+ * fill a hidden field, so a real person can trip it.
+ */
+export const SPAM_REASONS = ["honeypot", "link_in_message", "invalid_mobile", "manual"] as const;
+export type SpamReason = (typeof SPAM_REASONS)[number];
+
+export const SPAM_REASON_LABELS: Record<SpamReason, string> = {
+  honeypot: "Hidden form field filled",
+  link_in_message: "Link in the enquiry",
+  invalid_mobile: "Not a valid Indian mobile",
+  manual: "Marked by a team member",
+};
+
+/**
  * The sales pipeline, in order.
  *
  * Each step is a real milestone in a modular kitchen sale rather than a

@@ -10,6 +10,7 @@ import {
 import type { QueryFilter } from "mongoose";
 import type { LeadDoc } from "@/models/Lead";
 import { excludeConverted } from "@/lib/convertedLeads";
+import { NOT_SPAM } from "@/lib/spamFilter";
 
 function rangeToFilter(window: FollowUpWindow) {
   const { gte, lt } = followUpRange(window);
@@ -55,6 +56,7 @@ export async function GET(request: NextRequest) {
   // from this same base, the tab numbers stay honest.
   const base = await excludeConverted({
     ...(await leadScopeFilter(user)),
+    ...NOT_SPAM,
   });
 
   const [leads, ...counts] = await Promise.all([

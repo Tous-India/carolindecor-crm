@@ -11,6 +11,7 @@ import {
 import { requirePermission } from "@/lib/permissions.server";
 import { SERVICE_REQUEST_STATUSES } from "@/lib/constants";
 import { adminIds, createNotification, createNotifications } from "@/lib/notifications";
+import { recordDeletions } from "@/lib/audit";
 
 /** Returns the parent customer too — mutations need its owner. */
 async function findScopedServiceRequest(id: string, user: SessionUser) {
@@ -114,6 +115,18 @@ export async function DELETE(
   const notMine = await requireRecordOwnership(user, found.customer.owner, "customers.edit_any");
   if (notMine) return notMine;
 
+  const sr = found.serviceRequest;
+  await recordDeletions({
+    kind: "service_request",
+    actor: { id: user.id, email: user.email },
+    records: [
+      {
+        id: sr._id,
+        label: `${sr.type} for ${found.customer.name ?? "customer"}`,
+        detail: `Status: ${sr.status}`,
+      },
+    ],
+  });
   await found.serviceRequest.deleteOne();
 
   return NextResponse.json({ ok: true });

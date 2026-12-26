@@ -32,6 +32,7 @@ import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { RANGE_LABELS, rangeParams, type RangeKey } from "@/lib/dateRange";
 import type { CustomerClient, TeamMember } from "@/lib/types";
+import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
 
 // Stable identity so an "empty" value isn't a new array every render.
 const EMPTY_CUSTOMERS: CustomerClient[] = [];
@@ -52,6 +53,9 @@ export default function AllCustomersPage() {
   const [range, setRange] = useState<RangeKey>("all");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
+  // Server-side search by name, mobile or email, debounced.
+  const [search, setSearch] = useState("");
+  const q = useDebouncedValue(search.trim(), 300);
 
   // The sheet edits a draft and applies on close, so a half-set filter never
   // triggers a fetch. Same pattern as the Leads page.
@@ -94,8 +98,9 @@ export default function AllCustomersPage() {
     const { from, to } = rangeParams(range, customFrom, customTo);
     if (from) params.set("from", from);
     if (to) params.set("to", to);
+    if (q) params.set("q", q);
     return params.toString();
-  }, [filters, range, customFrom, customTo]);
+  }, [filters, range, customFrom, customTo, q]);
 
   const {
     data: customers,
@@ -267,6 +272,13 @@ export default function AllCustomersPage() {
         onOpenChange={setExportOpen}
       />
 
+      <SearchBox
+        value={search}
+        onChange={setSearch}
+        placeholder="Search name, mobile or email"
+        ariaLabel="Search customers"
+      />
+
       {/* Desktop filters — md and above. Below md these live in the sheet,
           matching the Leads page. */}
       <div className="hidden flex-wrap items-center gap-2 md:flex">
@@ -341,10 +353,16 @@ export default function AllCustomersPage() {
         <TableSkeleton rows={6} columns={6} />
       ) : sortedCustomers.length === 0 ? (
         <EmptyState
-          title={activeFilterCount > 0 ? "No customers match these filters" : "No customers yet"}
+          title={
+            q
+              ? `No customers match “${q}”`
+              : activeFilterCount > 0
+                ? "No customers match these filters"
+                : "No customers yet"
+          }
           description={
-            activeFilterCount > 0
-              ? "Try a wider date range or clear the filters."
+            q || activeFilterCount > 0
+              ? "Try a different search, a wider date range, or clear the filters."
               : "Convert a lead or add a customer directly to get started."
           }
         />

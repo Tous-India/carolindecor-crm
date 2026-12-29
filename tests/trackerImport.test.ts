@@ -91,6 +91,10 @@ describe("duplicates and repeat runs", () => {
     const [p] = plan([good], [{ kind: "customer", phoneNormalized: "9000000001" }]);
     expect(p).toMatchObject({ outcome: "decide", problems: ["Mobile already belongs to a customer in the CRM"] });
   });
+  it("finds that mobile on an old record that only has the number as typed", () => {
+    const [p] = plan([good], [{ kind: "lead", phone: "+91 90000-00001" }]);
+    expect(p.problems).toEqual(["Mobile already belongs to a lead in the CRM"]);
+  });
   it("recognises an imported row after the sheet is reordered or the CRM number is corrected", () => {
     const existing = [{ kind: "lead" as const, phoneNormalized: "9111111111", sheetKey: "9000000001:2026-09-05" }];
     const rows = plan([{ ...good, Mobile: 9000000002 }, good], existing);

@@ -66,8 +66,8 @@ async function main() {
   const plan = planLeads(
     leadRows,
     [
-      ...leads.map((r) => ({ kind: "lead" as const, phoneNormalized: r.phoneNormalized, sheetKey: r.sheetKey })),
-      ...customers.map((r) => ({ kind: "customer" as const, phoneNormalized: r.phoneNormalized })),
+      ...leads.map((r) => ({ ...r, kind: "lead" as const })),
+      ...customers.map((r) => ({ ...r, kind: "customer" as const })),
     ],
     users.map((u) => ({ id: String(u._id), name: String(u.name ?? "") }))
   );

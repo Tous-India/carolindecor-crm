@@ -132,7 +132,14 @@ export function readPaymentRows(book: Workbook): TrackerPaymentRow[] {
   return rows;
 }
 
-export type ExistingRecord = { kind: "lead" | "customer"; phoneNormalized?: string | null; sheetKey?: string | null };
+export type ExistingRecord = {
+  kind: "lead" | "customer";
+  phone?: string | null;
+  /** Missing on records saved before it existed, so `phone` stands in. */
+  phoneNormalized?: string | null;
+  sheetKey?: string | null;
+};
+const phoneOf = (r: ExistingRecord) => r.phoneNormalized || normalisePhone(r.phone);
 export type CrmUser = { id: string; name: string };
 
 export type LeadToCreate = SiteFieldValues & {
@@ -184,7 +191,7 @@ function fromList<T extends string>(raw: string, options: readonly T[]): T | und
 
 export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], users: CrmUser[]): PlannedLead[] {
   const imported = new Set(existing.map((r) => r.sheetKey).filter(Boolean));
-  const inCrm = new Map(existing.filter((r) => r.phoneNormalized).map((r) => [r.phoneNormalized!, r.kind]));
+  const inCrm = new Map(existing.filter(phoneOf).map((r) => [phoneOf(r), r.kind]));
   const rowsByPhone = new Map<string, number[]>();
   for (const { row, cells } of rows) {
     const phone = normalisePhone(clean(cells.Mobile));

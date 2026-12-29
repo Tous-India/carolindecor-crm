@@ -3,6 +3,8 @@ import {
   CITY_OTHER,
   SECTORS,
   SECTOR_OTHER,
+  SOURCES,
+  type Source,
 } from "@/lib/constants";
 
 /**
@@ -33,6 +35,16 @@ export function parseChoice<T extends string>(
     ok: false,
     error: `${label} "${String(text).slice(0, 60)}" is not valid. Choose one of: ${options.join(", ")}.`,
   };
+}
+
+/**
+ * A lead's source, which every form must give. The one exception is a lead
+ * that arrived without one: it can still be edited before anyone knows.
+ */
+export function parseLeadSource(raw: unknown, stored?: string | null, isEdit = false): FieldResult<Source | undefined> {
+  const source = parseChoice(raw, SOURCES, "Source");
+  if (source.ok && !source.value && (!isEdit || stored)) return { ok: false, error: "Choose a source." };
+  return source;
 }
 
 /** Above this it is a typing mistake, not a kitchen. ₹100 crore. */

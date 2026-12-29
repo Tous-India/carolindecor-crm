@@ -1,6 +1,7 @@
 import "server-only";
 import { customerScopeFilter, leadScopeFilter, type SessionUser } from "@/lib/session";
 import { hasPermission } from "@/lib/permissions.server";
+import { NEEDS_DETAILS_FILTER } from "@/lib/attention";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { buildSearchFilter, cleanSearch } from "@/lib/search";
 import { NOT_SPAM, ONLY_SPAM } from "@/lib/spamFilter";
@@ -47,6 +48,9 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
     else if (stage !== "Lost") andInto(filter, { stage: "Lost" });
   }
 
+  const needsDetails = params.get("needsDetails") === "1";
+  if (needsDetails) andInto(filter, NEEDS_DETAILS_FILTER);
+
   // Filtering by owner is only meaningful for someone who can see other
   // people's leads; without view_all the scope filter above already pins
   // owner to the current user and this would be a way to probe it.
@@ -62,16 +66,17 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
   andInto(filter, buildSearchFilter(q));
 
   // The working list hides leads that are done: converted ones (by the
-  // customer LINK — see lib/convertedLeads) and ones marked Won. Two
+  // customer LINK — see lib/convertedLeads) and ones marked Won. Three
   // exceptions keep them findable:
   //  - a search. Looking someone up by name or number has to find them
   //    whether or not they've closed, or the search lies.
   //  - an explicit ?stage=, which no tab sends for Won but which is honoured
   //    rather than walled off.
+  //  - "Needs details". A Won lead with no source still needs one.
   // The Spam view skips this too: a spam lead can't be converted or won.
   if (view === "list" && !q) {
     Object.assign(filter, await excludeConverted(filter));
-    if (!stage && !lostReason) filter.stage = { $ne: "Won" };
+    if (!stage && !lostReason && !needsDetails) filter.stage = { $ne: "Won" };
   }
 
   return filter;

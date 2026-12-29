@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
-import { parsePastDay, parseSiteFields } from "@/lib/recordFields";
+import { parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -71,6 +71,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: clientType.error }, { status: 400 });
   }
 
+  const source = parseLeadSource(body.source);
+  if (!source.ok) return NextResponse.json({ error: source.error }, { status: 400 });
+
   const site = parseSiteFields(body);
   if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
   const enquiryDate = parsePastDay(body.enquiryDate, "Enquiry date");
@@ -103,7 +106,7 @@ export async function POST(request: NextRequest) {
     clientType: clientType.value,
     interestedIn: body.interestedIn ?? [],
     ...site.value,
-    source: body.source,
+    source: source.value,
     stage: "New",
     enquiryDate: enquiryDate.value,
     owner,

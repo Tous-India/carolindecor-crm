@@ -1,4 +1,4 @@
-import { STAGES } from "@/lib/constants";
+import { NAME_NOT_RECORDED, STAGES } from "@/lib/constants";
 
 /** A lead nobody has touched for longer than this is stuck. */
 export const STUCK_AFTER_DAYS = 7;
@@ -26,6 +26,11 @@ export function stuckFilter(now = new Date()) {
     lastContactedAt: { $not: { $gte: before } },
   };
 }
+
+/** Missing its source, name or mobile. */
+export const NEEDS_DETAILS_FILTER = {
+  $or: [{ source: { $in: [null, ""] } }, { name: { $in: [null, "", NAME_NOT_RECORDED] } }, { phone: { $in: [null, ""] } }],
+};
 
 /** Open leads with nothing planned. */
 export const NO_FOLLOW_UP_FILTER = { ...OPEN_STAGE_FILTER, nextFollowUpDate: null };

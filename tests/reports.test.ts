@@ -67,15 +67,15 @@ describe("sales report", () => {
 });
 
 describe("weighted forecast", () => {
-  it("uses the agreed percentages, open leads only, and leaves Measurement out", () => {
+  it("uses the agreed percentages, and open leads only", () => {
     const at = (stage: string, quotationValue: number | null = 100000) => lead({ stage, quotationValue });
     const converted = at("Negotiation");
     const f = computeForecast(
       [at("New"), at("Contacted"), at("In Designing"), at("Site Visit"), at("Quotation Sent"), at("Negotiation"), at("On Hold"), at("Measurement"), at("Won"), at("Lost"), at("New", null), converted],
       new Set([String(converted._id)])
     );
-    expect(f.total).toBe(5000 + 10000 + 20000 + 30000 + 50000 + 70000 + 10000);
-    expect(f.undecided).toEqual(["Measurement"]);
+    expect(f.total).toBe(5000 + 10000 + 20000 + 30000 + 50000 + 70000 + 10000 + 30000);
+    expect(f.rows.find((r) => r.stage === "Measurement")).toMatchObject({ percent: 30, weighted: 30000 });
     expect(f.withoutValue).toBe(1);
   });
 });

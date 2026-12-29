@@ -119,6 +119,19 @@ void runChecks("verify phase 2, leads (writes ZZ TEST data, cleans up by id)", a
   check("by lost reason", JSON.stringify(await list("lostReason=Competitor")) === JSON.stringify([bid]));
   check("filters never widen scope", !(await list("lostReason=Competitor", sOther)).length);
 
+  const patched = async (body: object, lead: string) => (await patch(body, sExec, lead)).status;
+  const bare = await Lead.collection.insertOne({ name: "Name not recorded", phone: mobile(), stage: "Won", owner: exec._id, createdBy: exec._id, activityLog: [], interestedIn: [], tags: [], createdAt: new Date(), updatedAt: new Date() } as never);
+  const bareId = String(bare.insertedId);
+  created.leads.push(bareId);
+  check("needs details: finds it even when Won, and only it", JSON.stringify(await list("needsDetails=1")) === JSON.stringify([bareId]));
+  check("…never someone else's", !(await list("needsDetails=1", sOther)).includes(bareId));
+  check("a lead without a source can still be edited", (await patched({ source: "", city: "Delhi" }, bareId)) === 200);
+  check("completing it takes it off the list", (await patched({ source: "BNI", name: `ZZ TEST found ${RUN}` }, bareId)) === 200 && !(await list("needsDetails=1")).length);
+  check("a source can't be removed again", (await patched({ source: "" }, bareId)) === 400);
+  const noSource = await api(sExec, "POST", "/api/leads", { ...base(), source: "" });
+  if (noSource.body.lead) created.leads.push(noSource.body.lead._id);
+  check("a new lead still needs a source", noSource.status === 400 && noSource.body.error === "Choose a source.", noSource);
+
   console.log("8. Export, then import the same file");
   const file = await api(sExec, "GET", "/api/leads/export?format=xlsx&scope=all");
   const rows = await readXlsx(file.body);

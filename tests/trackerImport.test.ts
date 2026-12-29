@@ -41,13 +41,10 @@ describe("reading the leads tab", () => {
 
 describe("never guesses", () => {
   it.each([
-    [{ Client: "" }, "No client name"],
-    [{ Mobile: "" }, "No mobile number"],
     [{ Mobile: 1234567890 }, "Not a valid Indian mobile number"],
     [{ Mobile: "98765 4321" }, "Not a valid Indian mobile number"],
     [{ "Lead Status": "" }, "No lead status"],
     [{ "Lead Status": "Contactd" }, 'Unknown Lead Status: "Contactd"'],
-    [{ "Enquiry Source": "" }, "No enquiry source"],
     [{ "Enquiry Source": "Online" }, 'Unknown Enquiry Source: "Online"'],
     [{ City: "Sonepat" }, 'Unknown City: "Sonepat"'],
     [{ "Product Name": "Almirah" }, 'Unknown Product Name: "Almirah"'],
@@ -61,11 +58,35 @@ describe("never guesses", () => {
     expect(problems(over as FakeLead)).toContain(message);
   });
   it("lists every problem in a row, not just the first", () => {
-    const [p] = plan([{ ...good, Client: "", Mobile: "", "Lead Status": "" }]);
-    expect(p.problems).toEqual(["No client name", "No mobile number", "No lead status"]);
+    const [p] = plan([{ ...good, Mobile: 123, City: "Sonepat", "Lead Status": "" }]);
+    expect(p.problems).toEqual(["Not a valid Indian mobile number", "No lead status", 'Unknown City: "Sonepat"']);
   });
   it("points out Others with no name", () => {
     expect(plan([{ ...good, "Sector / Society": "Others" }])[0].remarks.join()).toContain("Sector is Others");
+  });
+});
+
+describe("blanks the owner has ruled on", () => {
+  const one = (over: FakeLead) => plan([{ ...good, ...over }])[0];
+  it("no status and no source: New, source empty", () => {
+    const p = one({ "Lead Status": "", "Enquiry Source": "" });
+    expect(p).toMatchObject({ outcome: "create", lead: { stage: "New", source: undefined, sheetSalesperson: "Asha" } });
+    expect(p.remarks.join()).toMatch(/set to New.*left empty/);
+  });
+  it("Lost with no source stays Lost, source empty", () => {
+    expect(one({ "Lead Status": "Lost", "Lost Reason": "Carpenter", "Enquiry Source": "" }))
+      .toMatchObject({ outcome: "create", lead: { stage: "Lost", source: undefined, lostReason: "Carpenter" } });
+  });
+  it("no name: says so, and keeps the mobile", () => {
+    expect(one({ Client: "" }).lead).toMatchObject({ name: "Name not recorded", phone: "9000000001" });
+  });
+  it("no mobile: held, never invented", () => {
+    expect(one({ Mobile: "" })).toMatchObject({ outcome: "held", waitingFor: ["Mobile missing"], phone: "", lead: null });
+  });
+  it("every Won row is held, and says when its source is missing", () => {
+    const won = { "Lead Status": "Won", "Final Deal Value": 5 };
+    expect(one(won)).toMatchObject({ outcome: "held", waitingFor: ["Payments to be confirmed"], lead: null });
+    expect(one({ ...won, "Enquiry Source": "" }).waitingFor).toContain("Enquiry source");
   });
 });
 

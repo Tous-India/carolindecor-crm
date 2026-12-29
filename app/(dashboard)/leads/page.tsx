@@ -57,7 +57,14 @@ const EMPTY_FILTERS = {
   sector: "",
   lostReason: "",
   owner: "",
+  /** "1" shows only leads missing a source, name or mobile. */
+  needsDetails: "",
 };
+
+const DETAILS_OPTIONS = [
+  { value: "", label: "Any details" },
+  { value: "1", label: "Needs details" },
+];
 
 export default function AllLeadsPage() {
   const { can } = usePermissions();
@@ -472,6 +479,15 @@ export default function AllLeadsPage() {
       <div className="hidden flex-wrap items-center gap-2 md:flex">
         <div className={filterWidth}>
           <SelectField
+            ariaLabel="Filter by missing details"
+            value={filters.needsDetails}
+            onValueChange={(v) => updateFilter("needsDetails", v)}
+            options={DETAILS_OPTIONS}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
             ariaLabel="Filter by source"
             value={filters.source}
             onValueChange={(v) => updateFilter("source", v)}
@@ -672,6 +688,18 @@ export default function AllLeadsPage() {
                   </div>
 
                   <div className="mt-4 flex-1 space-y-4 overflow-y-auto">
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Details</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Missing details"
+                          value={draftFilters.needsDetails}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, needsDetails: v }))}
+                          options={DETAILS_OPTIONS}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
                     <div>
                       <label className="block text-sm font-medium text-ink">Source</label>
                       <div className="mt-1">

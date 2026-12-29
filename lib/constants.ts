@@ -215,6 +215,9 @@ export const SOURCE_ALIASES: Record<string, Source> = {
   repeat: "Existing Client",
 };
 
+/** Stands in for a client's name the old tracking sheet didn't have. */
+export const NAME_NOT_RECORDED = "Name not recorded";
+
 /** The localities the team works in. "Others" comes with a free-text name. */
 export const SECTORS = [
   "Sector 7",
@@ -408,18 +411,18 @@ export const STAGE_HEX: Record<Stage, string> = {
 
 /**
  * The chance of winning an open lead at each stage, for the weighted
- * forecast. A stage missing here is left out of the total and named on the
- * page rather than counted at a guess.
+ * forecast. This is the only place these are set: change a number here and
+ * the Reports page, its total and its Excel export all follow.
  */
-export const STAGE_FORECAST_PERCENT: Partial<Record<Stage, number>> = {
+export const STAGE_FORECAST_PERCENT: Record<Exclude<Stage, "Won" | "Lost">, number> = {
   New: 5,
   Contacted: 10,
-  "In Designing": 20,
   "Site Visit": 30,
+  Measurement: 30,
+  "In Designing": 20,
   "Quotation Sent": 50,
   Negotiation: 70,
   "On Hold": 10,
-  // Measurement: waiting for the owner's figure.
 };
 
 export const ACTIVITY_TYPES = ["call", "email", "note", "stage_change"] as const;

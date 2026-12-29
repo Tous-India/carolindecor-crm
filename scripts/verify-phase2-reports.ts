@@ -84,7 +84,7 @@ void runChecks("verify phase 2, reports (writes ZZ TEST data, cleans up by id)",
   check("November: 2 enquiries, 1 won then, 50% conversion", nov.totals.all === 2 && nov.totals.won === 1 && nov.totals.lost === 1 && nov.totals.conversionRate === 50 && nov.totals.finalDealValue === 390000 && nov.totals.received === 12000, nov.totals);
   check("received is credited to the lead's source and the customer's city", nov.groups.source.find((g: { label: string }) => g.label === "BNI")?.received === 12000 && nov.groups.city.find((g: { label: string }) => g.label === "Gohana")?.received === 12000, nov.groups.source);
   check("lost reasons", nov.groups.lostReason.length === 1 && nov.groups.lostReason[0].label === "Competitor");
-  check("forecast ignores the dates, and names Measurement as not set", nov.forecast.total === 5000 && nov.forecast.undecided.join() === "Measurement", nov.forecast);
+  check("forecast ignores the dates, and Measurement counts at 30%", nov.forecast.total === 5000 && nov.forecast.rows.find((r: { stage: string }) => r.stage === "Measurement")?.percent === 30, nov.forecast);
   const p = (await report("", sPlain)).body;
   check("without payments.view, no amount received anywhere", p.totals.received === null && p.groups.owner.every((g: { received: unknown }) => g.received === null), p.totals);
   check("own leads only", p.totals.all === 1, p.totals);

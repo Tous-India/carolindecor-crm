@@ -202,8 +202,7 @@ export type ForecastRow = {
   stage: Stage;
   leads: number;
   value: number;
-  /** null when nobody has decided it yet. */
-  percent: number | null;
+  percent: number;
   weighted: number;
 };
 
@@ -225,22 +224,20 @@ export function computeForecast(leads: readonly ReportLead[], convertedIds: Read
     if (!lead.quotationValue) withoutValue += 1;
     tally.set(stage, row);
   }
-  const rows = STAGES.filter((s) => s !== "Won" && s !== "Lost").map((stage): ForecastRow => {
+  const rows = STAGES.filter((s): s is Exclude<Stage, "Won" | "Lost"> => s !== "Won" && s !== "Lost").map((stage): ForecastRow => {
     const row = tally.get(stage) ?? { leads: 0, paise: 0 };
-    const percent = STAGE_FORECAST_PERCENT[stage] ?? null;
+    const percent = STAGE_FORECAST_PERCENT[stage];
     return {
       stage,
       leads: row.leads,
       value: row.paise / 100,
       percent,
-      weighted: percent === null ? 0 : Math.round((row.paise * percent) / 100) / 100,
+      weighted: Math.round((row.paise * percent) / 100) / 100,
     };
   });
   return {
     rows,
     total: rows.reduce((sum, r) => sum + paise(r.weighted), 0) / 100,
     withoutValue,
-    /** Stages holding money that the total leaves out, because their chance isn't set. */
-    undecided: rows.filter((r) => r.percent === null).map((r) => r.stage),
   };
 }

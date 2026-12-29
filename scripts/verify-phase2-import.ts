@@ -22,6 +22,7 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
     row(1, { City: "Sonipat", Notes: "Call back" }),
     row(2, { "Lead Status": "Lost", "Lost Reason": "Carpenter" }),
     row(3, { "Lead Status": "" }),
+    row(4, { Client: "", "Lead Status": "", "Enquiry Source": "" }),
   ];
   const rows = readLeadRows(trackerWorkbook(sheet));
   // Only this run's numbers: what else is in the database can't matter.
@@ -30,7 +31,7 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
     (await Lead.find({ phoneNormalized: { $in: phones } }, "phoneNormalized sheetKey").lean()).map((l) => ({ kind: "lead", ...l }));
 
   const first = planLeads(rows, await existing(), []);
-  check("first run: two to create, one to decide", first.map((p) => p.outcome).join() === "create,create,decide", first);
+  check("first run: three to create, one to decide", first.map((p) => p.outcome).join() === "create,create,decide,create", first);
 
   const by = new Types.ObjectId();
   const save = async (lead: NonNullable<(typeof first)[number]["lead"]>) => {
@@ -54,8 +55,11 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
     saved
   );
 
+  const blank = await Lead.findById(created.leads[2]).lean();
+  check("no name and no source saves as ruled", blank?.name === "Name not recorded" && blank.source === undefined && blank.stage === "New", blank);
+
   const again = planLeads(rows, await existing(), []);
-  check("second run creates nothing", again.map((p) => p.outcome).join() === "already imported,already imported,decide", again);
+  check("second run creates nothing", again.map((p) => p.outcome).join() === "already imported,already imported,decide,already imported", again);
 
   await Lead.init();
   const refused = await save(first[0].lead!).then(() => null, (e: { code?: number }) => e.code);
@@ -66,5 +70,5 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
     const plain = await Lead.create({ name: `ZZ TEST plain ${n} ${RUN}`, phone: mobile(), source: "BNI", createdBy: by });
     created.leads.push(String(plain._id));
   }
-  check("leads without a key still save side by side", created.leads.length === 4);
+  check("leads without a key still save side by side", created.leads.length === 5);
 });

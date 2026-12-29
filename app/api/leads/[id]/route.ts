@@ -1,7 +1,7 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
-import { moneyChangeNotes, parsePastDay, parseSiteFields } from "@/lib/recordFields";
+import { parseLeadSource, moneyChangeNotes, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -77,6 +77,12 @@ export async function PATCH(
       return NextResponse.json({ error: clientType.error }, { status: 400 });
     }
     body.clientType = clientType.value;
+  }
+
+  if ("source" in body) {
+    const source = parseLeadSource(body.source, lead.source, true);
+    if (!source.ok) return NextResponse.json({ error: source.error }, { status: 400 });
+    body.source = source.value;
   }
 
   const site = parseSiteFields(body, lead);

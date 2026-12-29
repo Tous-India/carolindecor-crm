@@ -50,7 +50,7 @@ function formFromLead(lead: LeadClient) {
     email: lead.email ?? "",
     clientType: (lead.clientType ?? "") as ClientType | "",
     interestedIn: lead.interestedIn as string[],
-    source: lead.source as string,
+    source: lead.source ?? "",
     stage: lead.stage as Stage | "",
     estimatedBudget: lead.estimatedBudget?.toString() ?? "",
     nextFollowUpDate: lead.nextFollowUpDate ? lead.nextFollowUpDate.slice(0, 10) : "",
@@ -336,7 +336,7 @@ export function AddLeadModal({
                               ariaLabel="Source"
                               value={form.source}
                               onValueChange={(v) => setForm((f) => ({ ...f, source: v }))}
-                              options={toOptions(SOURCES)}
+                              options={toOptions(SOURCES, form.source ? undefined : "Not recorded")}
                               triggerClassName="h-10"
                             />
                           </div>

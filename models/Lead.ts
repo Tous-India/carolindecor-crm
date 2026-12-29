@@ -40,7 +40,9 @@ const LeadSchema = new Schema(
     // Rupees. null means "not stated", which is never the same as 0.
     quotationValue: { type: Number, default: null },
     finalDealValue: { type: Number, default: null },
-    source: { type: String, enum: SOURCES, required: true },
+    // Optional only because the old tracking sheet has leads without one. The
+    // forms and the importer still ask for it: see parseLeadSource.
+    source: { type: String, enum: SOURCES },
     stage: { type: String, enum: STAGES, default: "New" },
     // Set when the stage becomes "Lost", cleared when it moves out.
     lostAt: { type: Date, default: null, index: true },

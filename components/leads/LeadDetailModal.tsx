@@ -352,7 +352,7 @@ export function LeadDetailModal({
                           }
                         />
                         <Field label="Email" value={lead.email || "-"} />
-                        <Field label="Source" value={lead.source} />
+                        <Field label="Source" value={lead.source ?? "Not recorded"} />
                         <Field label="Client Type" value={lead.clientType ?? "-"} />
                         <Field
                           label="Estimated Budget (₹)"

@@ -5,9 +5,9 @@ import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { MAX_IMPORT_ROWS, type ParsedRow } from "@/lib/importLeads";
-import type { ClientType, InterestedIn, Source, Stage } from "@/lib/constants";
+import type { ClientType, InterestedIn, Stage } from "@/lib/constants";
 import { checkStageChange, stageTimestamps } from "@/lib/leadStage";
-import { parsePastDay, parseSiteFields } from "@/lib/recordFields";
+import { parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 
 /**
  * Creates the confirmed rows. One request for the whole batch, not one per
@@ -55,6 +55,8 @@ export async function POST(request: NextRequest) {
       const stage = (r.stage || "New") as Stage;
       // The rows come back from the browser, so the preview having checked
       // them proves nothing: the same rules run again here.
+      const source = parseLeadSource(r.source);
+      if (!source.ok) throw new Error(source.error);
       const site = parseSiteFields(r);
       if (!site.ok) throw new Error(site.error);
       const enquiryDate = parsePastDay(r.enquiryDate, "Enquiry date");
@@ -80,7 +82,7 @@ export async function POST(request: NextRequest) {
         // enum, so the cast asserts a fact rather than hiding a doubt.
         clientType: r.clientType as ClientType | undefined,
         interestedIn: (r.interestedIn ?? []) as InterestedIn[],
-        source: r.source as Source,
+        source: source.value,
         ...site.value,
         ...check.set,
         enquiryDate: enquiryDate.value,

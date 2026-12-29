@@ -264,7 +264,7 @@ export function LeadsTable({
                   </td>
                 )}
                 <td className="w-px whitespace-nowrap px-4 py-2.5 text-ink-secondary">
-                  {lead.source}
+                  {lead.source ?? "Not recorded"}
                 </td>
                 {/* "Private Limited Company" and long owner names get an
                     ellipsis and a tooltip rather than a second line. */}

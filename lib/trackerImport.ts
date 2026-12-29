@@ -4,6 +4,7 @@ import {
   CITIES,
   CITY_OTHER,
   LOST_REASONS,
+  NAME_NOT_RECORDED,
   PAYMENT_MODES,
   PAYMENT_STAGES,
   SECTORS,
@@ -23,7 +24,8 @@ import { parseMoney, parsePastDay, parseSiteFields, type SiteFieldValues } from 
  *
  * Plans only: nothing here touches a database, and nothing is guessed. A row
  * that can't be read with certainty is listed with every reason, for a person
- * to decide. That is why this doesn't share validateRows() with the in-app
+ * to decide. The few blanks the owner has ruled on are filled as they said,
+ * and each one leaves a remark. That is why this doesn't share validateRows() with the in-app
  * importer, which reads a blank stage as New and stops at the first problem.
  */
 
@@ -149,7 +151,7 @@ export type LeadToCreate = SiteFieldValues & {
   name: string;
   phone: string;
   stage: string;
-  source: string;
+  source?: string;
   interestedIn: InterestedIn[];
   /** null means unassigned. */
   owner: string | null;
@@ -170,9 +172,10 @@ export type PlannedLead = {
   stage: string;
   source: string;
   salesperson: string;
-  /** Won waits for its payments to be confirmed; decide has at least one problem. */
-  outcome: "create" | "won" | "decide" | "already imported";
+  /** held is waiting for something named in `waitingFor`; decide has a problem nobody has ruled on. */
+  outcome: "create" | "held" | "decide" | "already imported";
   problems: string[];
+  waitingFor: string[];
   /** Worth knowing, but nothing that stops the row. */
   remarks: string[];
   lead: LeadToCreate | null;
@@ -202,11 +205,12 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
     const text = (c: LeadColumn) => clean(cells[c]);
     const problems: string[] = [];
     const remarks: string[] = [];
+    const waitingFor: string[] = [];
 
-    const name = text("Client");
-    if (!name) problems.push("No client name");
+    const name = text("Client") || NAME_NOT_RECORDED;
+    if (!text("Client")) remarks.push(`No client name: set to "${NAME_NOT_RECORDED}"`);
     const phone = normalisePhone(text("Mobile"));
-    if (!text("Mobile")) problems.push("No mobile number");
+    if (!text("Mobile")) waitingFor.push("Mobile missing");
     else if (!isValidIndianMobile(phone)) problems.push("Not a valid Indian mobile number");
 
     const pick = <T extends string>(column: LeadColumn, options: readonly T[], aliases: Record<string, T> = {}) => {
@@ -225,10 +229,20 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
       return ok ? value : undefined;
     };
 
-    const stage = pick("Lead Status", STAGES);
-    if (!text("Lead Status")) problems.push("No lead status");
     const source = pick("Enquiry Source", SOURCES, SOURCE_ALIASES);
-    if (!text("Enquiry Source")) problems.push("No enquiry source");
+    let stage = pick("Lead Status", STAGES);
+    if (!text("Lead Status")) {
+      // Ruled on only for rows with neither; a source but no status is new.
+      if (text("Enquiry Source")) problems.push("No lead status");
+      else {
+        stage = "New";
+        remarks.push("No lead status: set to New");
+      }
+    }
+    if (stage === "Won") {
+      waitingFor.push("Payments to be confirmed");
+      if (!source) waitingFor.push("Enquiry source");
+    } else if (!text("Enquiry Source")) remarks.push("No enquiry source: left empty");
     const sector = pick("Sector / Society", SECTORS);
     const city = pick("City", CITIES);
     if (sector === SECTOR_OTHER) remarks.push("Sector is Others, with no name given");
@@ -286,14 +300,15 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
     if (!done && phone && inCrm.has(phone)) problems.push(`Mobile already belongs to a ${inCrm.get(phone)} in the CRM`);
 
     const serial = text("S.No");
-    const base = { row, serial, name, phone, stage: text("Lead Status"), source: text("Enquiry Source"), salesperson, remarks };
-    if (done) return { ...base, outcome: "already imported", problems: [], lead: null };
-    if (problems.length || !site.ok || !stage || !source || !enquiryDate) {
+    const base = { row, serial, waitingFor, name, phone, stage: text("Lead Status"), source: text("Enquiry Source"), salesperson, remarks };
+    if (done) return { ...base, outcome: "already imported", problems: [], waitingFor: [], lead: null };
+    if (problems.length || !site.ok || !stage || !enquiryDate) {
       return { ...base, outcome: "decide", problems, lead: null };
     }
+    if (waitingFor.length) return { ...base, outcome: "held", problems, lead: null };
     return {
       ...base,
-      outcome: stage === "Won" ? "won" : "create",
+      outcome: "create",
       problems,
       lead: {
         ...site.value,

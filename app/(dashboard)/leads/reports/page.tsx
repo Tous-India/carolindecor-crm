@@ -326,11 +326,6 @@ function Forecast({ forecast }: { forecast: ReportData["forecast"] }) {
         {forecast.withoutValue > 0 &&
           ` ${forecast.withoutValue} open lead${forecast.withoutValue === 1 ? " has" : "s have"} no quotation value and add${forecast.withoutValue === 1 ? "s" : ""} nothing.`}
       </p>
-      {forecast.undecided.length > 0 && (
-        <p className="mt-2 rounded-brand bg-butter px-3 py-2 text-xs text-ink">
-          {forecast.undecided.join(", ")} has no percentage set yet, so it is not in the total.
-        </p>
-      )}
       <div className="mt-3 overflow-x-auto">
         <table className="min-w-full divide-y divide-ink/5 whitespace-nowrap text-sm">
           <thead>
@@ -348,8 +343,8 @@ function Forecast({ forecast }: { forecast: ReportData["forecast"] }) {
                 <td className="px-3 py-2 text-ink">{r.stage}</td>
                 <td className={num}>{r.leads}</td>
                 <td className={num}>{formatCurrency(r.value)}</td>
-                <td className={num}>{r.percent === null ? "Not set" : `${r.percent}%`}</td>
-                <td className={num}>{r.percent === null ? "-" : formatCurrency(r.weighted)}</td>
+                <td className={num}>{r.percent}%</td>
+                <td className={num}>{formatCurrency(r.weighted)}</td>
               </tr>
             ))}
           </tbody>

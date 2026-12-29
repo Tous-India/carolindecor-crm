@@ -6,6 +6,7 @@ config({ path: ".env.local", override: false });
 import path from "node:path";
 import ExcelJS from "exceljs";
 import { connectAndAnnounce, printErrorSafely } from "./announceDb";
+import { NAME_NOT_RECORDED } from "@/lib/constants";
 import { maskPhone } from "@/lib/phone";
 import { planDeals, planLeads, readLeadRows, readPaymentRows } from "@/lib/trackerImport";
 
@@ -72,13 +73,15 @@ async function main() {
     users.map((u) => ({ id: String(u._id), name: String(u.name ?? "") }))
   );
   const { deals, notShown, dealTotal, receivedTotal } = planDeals(leadRows, paymentRows);
+  for (const d of deals) if (!d.wonOn) plan.find((p) => p.row === d.leadRow && p.outcome === "held")?.waitingFor.push("Won date");
 
   // Totals
   const summary: [string, string | number][] = [
     ["Compared with database", conn.name],
     ["Lead rows found", plan.length],
     ["Ready to create", plan.filter((p) => p.outcome === "create").length],
-    ["Won, waiting for payments to be confirmed", plan.filter((p) => p.outcome === "won").length],
+    ["   of which need details", plan.filter((p) => p.lead && (!p.lead.source || p.lead.name === NAME_NOT_RECORDED)).length],
+    ["Held", plan.filter((p) => p.outcome === "held").length],
     ["Need your decision", plan.filter((p) => p.outcome === "decide").length],
     ["Already imported", plan.filter((p) => p.outcome === "already imported").length],
     ["Won deals total", rupees(dealTotal)],
@@ -101,6 +104,7 @@ async function main() {
     ["Status", count(plan.map((p) => p.stage))],
     ["Source", count(plan.map((p) => p.source))],
     ["Salesperson", count(plan.map((p) => p.salesperson))],
+    ["Waiting for", count(plan.flatMap((p) => p.waitingFor))],
     ["Problem", count(plan.flatMap((p) => p.problems))],
     ["Remark", count(plan.flatMap((p) => p.remarks))],
   ] as const;
@@ -110,6 +114,14 @@ async function main() {
     if (title === "Salesperson") console.log(`  ${rows.length} different values, in the list`);
     else if (title === "Remark") console.log(`  ${rows.reduce((n, [, c]) => n + c, 0)} remarks, in the list`);
     else for (const [value, n] of rows) console.log(`  ${String(n).padStart(4)}  ${value}`);
+  }
+  console.log("\nRows held back");
+  for (const p of plan) if (p.outcome === "held") console.log(`  row ${p.row}  ${maskPhone(p.phone)}  ${p.waitingFor.join("; ")}`);
+  console.log("\nRows ready, with details missing");
+  for (const p of plan) {
+    if (p.lead && (!p.lead.source || p.lead.name === NAME_NOT_RECORDED)) {
+      console.log(`  row ${p.row}  ${maskPhone(p.phone)}  stage ${p.lead.stage}, source ${p.lead.source ?? "empty"}${p.lead.name === NAME_NOT_RECORDED ? `, "${NAME_NOT_RECORDED}"` : ""}`);
+    }
   }
   console.log("\nRows that need a decision");
   for (const p of plan) if (p.outcome === "decide") console.log(`  row ${p.row}  ${maskPhone(p.phone)}  ${p.problems.join("; ")}`);
@@ -150,12 +162,15 @@ async function main() {
   tab("Need a decision", [...columns, "Problem", "Remarks", "Your decision"],
     plan.filter((p) => p.outcome === "decide").map((p) => [...start(p), p.problems.join("\n"), p.remarks.join("\n"), ""]),
     [...widths, 44, 44, 24]);
-  tab("Ready", [...columns, "Outcome", "Enquiry date", "Last contacted", "Next follow-up", "Sector", "City", "Address", "Architect", "Referred by", "Interested in", "Quotation", "Deal value", "Lost reason", "Notes", "Remarks"],
+  tab("Held", [...columns, "Waiting for", "Remarks", "Your answer"],
+    plan.filter((p) => p.outcome === "held").map((p) => [...start(p), p.waitingFor.join("\n"), p.remarks.join("\n"), ""]),
+    [...widths, 30, 44, 24]);
+  tab("Ready", [...columns, "Stage in CRM", "Source in CRM", "Enquiry date", "Last contacted", "Next follow-up", "Sector", "City", "Address", "Architect", "Referred by", "Interested in", "Quotation", "Deal value", "Lost reason", "Notes", "Remarks"],
     plan.filter((p) => p.lead).map((p) => {
       const l = p.lead!;
-      return [...start(p), p.outcome === "won" ? "Won: after payments are confirmed" : "Create", l.enquiryDate, l.lastContactedAt, l.nextFollowUpDate, l.sector, l.city, l.address, l.architect, l.referredBy, l.interestedIn.join("; "), l.quotationValue, l.finalDealValue, l.lostReason, l.notes.join("\n"), p.remarks.join("\n")];
+      return [...start(p), l.stage, l.source ?? "(empty)", l.enquiryDate, l.lastContactedAt, l.nextFollowUpDate, l.sector, l.city, l.address, l.architect, l.referredBy, l.interestedIn.join("; "), l.quotationValue, l.finalDealValue, l.lostReason, l.notes.join("\n"), p.remarks.join("\n")];
     }),
-    [...widths, 18, 14, 14, 14, 20, 12, 28, 18, 18, 28, 12, 12, 18, 44, 44]);
+    [...widths, 16, 20, 14, 14, 14, 20, 12, 28, 18, 18, 28, 12, 12, 18, 44, 44]);
 
   const target = path.join(out, `import-check-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.xlsx`);
   await list.xlsx.writeFile(target);

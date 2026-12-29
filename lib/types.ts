@@ -60,7 +60,8 @@ export type LeadClient = SiteFields & {
   email?: string;
   clientType?: ClientType;
   interestedIn: InterestedIn[];
-  source: Source;
+  /** Missing only on leads from the old tracking sheet that never had one. */
+  source?: Source;
   /** Only on leads from the old tracking sheet: the name it had there. */
   sheetSalesperson?: string;
   stage: Stage;

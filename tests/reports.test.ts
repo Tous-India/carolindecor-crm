@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeForecast, computeReport, type ReportLead } from "@/lib/reports";
+import { computeForecast, computeReport, reportColumns, type ReportLead } from "@/lib/reports";
 import { financialYear } from "@/lib/financialYear";
 import { computeLeadMetrics } from "@/lib/leadMetrics";
 import { stuckFilter } from "@/lib/attention";
@@ -36,6 +36,30 @@ describe("sales report", () => {
     expect(months["Jun 2026"]).toMatchObject({ leads: 3, won: 1, lost: 1, conversion: 33.3, finalDealValue: 390000, received: 70000.1, quotationValue: 300000.3 });
     expect(months["Jul 2026"]).toMatchObject({ leads: 0, won: 1, conversion: null, finalDealValue: 110000, received: 0.2 });
   });
+  it("shows why a month with no sales can have 100% conversion", () => {
+    const enquired = { enquiryDate: "2026-07-08", stage: "Won", finalDealValue: 100000 };
+    const r = computeReport({
+      leads: [
+        lead({ ...enquired, wonAt: "2026-09-15T00:00:00Z" }),
+        lead({ ...enquired, wonAt: "2026-10-01T00:00:00Z" }),
+        lead({ enquiryDate: "2026-09-02" }),
+      ],
+      conversions: new Map(),
+      receipts: [],
+    });
+    const [jul, sep, oct] = r.groups.month;
+    expect(jul).toMatchObject({ label: "Jul 2026", leads: 2, leadsWon: 2, conversion: 100, won: 0, finalDealValue: 0 });
+    expect(sep).toMatchObject({ label: "Sep 2026", leads: 1, leadsWon: 0, conversion: 0, won: 1, finalDealValue: 100000 });
+    expect(oct).toMatchObject({ label: "Oct 2026", leads: 0, leadsWon: 0, conversion: null, won: 1 });
+    // Every win is counted once in each column, so both totals agree.
+    expect(r.total).toMatchObject({ leads: 3, leadsWon: 2, won: 2, conversion: 66.7, finalDealValue: 200000 });
+  });
+  it("never gives two columns the same name when they can differ", () => {
+    for (const when of ["this month", "in this period"] as const) {
+      const names = Object.values(reportColumns(when));
+      expect(new Set(names).size).toBe(names.length);
+    }
+  });
   it("includes both ends of the chosen dates and nothing else", () => {
     expect(run("2026-06-02", "2026-06-10").total).toMatchObject({ leads: 3, won: 1, lost: 1, received: 0 });
     expect(run("2026-06-03", "2026-06-09").total).toMatchObject({ leads: 2, won: 0, lost: 0 });
@@ -51,7 +75,7 @@ describe("sales report", () => {
   it("makes every grouping add up to the total", () => {
     const { groups, total } = run();
     for (const g of ["month", "city", "source", "owner"] as const)
-      for (const k of ["leads", "won", "lost", "finalDealValue", "received"] as const)
+      for (const k of ["leads", "leadsWon", "won", "lost", "finalDealValue", "received"] as const)
         expect(Math.round(groups[g].reduce((s, r) => s + r[k], 0) * 100)).toBe(Math.round(total[k] * 100));
   });
   it("never invents a date or a value for an old win", () => {

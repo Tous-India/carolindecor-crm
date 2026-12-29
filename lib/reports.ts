@@ -13,7 +13,9 @@ import { cityLabel, enquiryDateOf } from "@/lib/recordFields";
  *  - amount received: the day the payment came in.
  *
  * Winning in June a lead that enquired in March is June's sale and March's
- * lead. Days are Indian calendar days. Pure code: the tests run what the
+ * lead. So a row carries two won counts, and they are never the same column:
+ * `leadsWon`, which the conversion is made of, and `won`, the sales closed.
+ * reportColumns() names them. Days are Indian calendar days. Pure code: the tests run what the
  * route runs.
  */
 
@@ -37,9 +39,13 @@ export type ReportRow = {
   key: string;
   label: string;
   leads: number;
+  /** How many of those leads have been won so far, whenever that was. */
+  leadsWon: number;
+  /** Won by the date won, whenever they enquired. */
   won: number;
+  /** How many of those leads are lost. */
   lost: number;
-  /** Percentage with one decimal, or null when there were no leads. */
+  /** leadsWon out of leads, with one decimal, or null when there were no leads. */
   conversion: number | null;
   quotationValue: number;
   finalDealValue: number;
@@ -58,15 +64,33 @@ export const REPORT_GROUP_LABELS: Record<ReportGroup, string> = {
 
 export const NOT_KNOWN = "Not recorded";
 
-type Tally = Omit<ReportRow, "conversion"> & { cohortWon: number };
+/**
+ * What each column measures, in words. Shared by the page and the export.
+ * `when` is "this month" in the By month table and "in this period" when
+ * dates are chosen. With neither, both won counts are the same number.
+ */
+export function reportColumns(when: "this month" | "in this period" | null) {
+  return {
+    leads: when ? `New leads ${when}` : "Leads",
+    leadsWon: when ? "Of those leads, won so far" : "Won",
+    lost: when ? "Of those leads, lost" : "Lost",
+    conversion: when ? "Conversion of those leads" : "Conversion",
+    quotationValue: when ? "Quotation value of those leads" : "Quotation value",
+    won: when ? `Won ${when}` : "Won",
+    finalDealValue: when ? `Deal value won ${when}` : "Final deal value",
+    received: when ? `Received ${when}` : "Received",
+  };
+}
+
+type Tally = Omit<ReportRow, "conversion">;
 
 const paise = (rupees?: number | null) => Math.round((rupees ?? 0) * 100);
 const percent = (part: number, whole: number) => (whole === 0 ? null : Math.round((part / whole) * 1000) / 10);
 
-function finish({ cohortWon, ...t }: Tally): ReportRow {
+function finish(t: Tally): ReportRow {
   return {
     ...t,
-    conversion: percent(cohortWon, t.leads),
+    conversion: percent(t.leadsWon, t.leads),
     quotationValue: t.quotationValue / 100,
     finalDealValue: t.finalDealValue / 100,
     received: t.received / 100,
@@ -74,7 +98,7 @@ function finish({ cohortWon, ...t }: Tally): ReportRow {
 }
 
 const empty = (key: string, label = key): Tally => ({
-  key, label, leads: 0, won: 0, lost: 0, cohortWon: 0, quotationValue: 0, finalDealValue: 0, received: 0,
+  key, label, leads: 0, won: 0, lost: 0, leadsWon: 0, quotationValue: 0, finalDealValue: 0, received: 0,
 });
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -134,7 +158,7 @@ export function computeReport(input: {
           t.leads += 1;
           t.quotationValue += paise(lead.quotationValue);
           if (isLost) t.lost += 1;
-          if (stage === "Won") t.cohortWon += 1;
+          if (stage === "Won") t.leadsWon += 1;
         }
       );
     }

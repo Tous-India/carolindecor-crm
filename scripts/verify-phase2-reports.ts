@@ -88,10 +88,12 @@ void runChecks("verify phase 2, reports (writes ZZ TEST data, cleans up by id)",
   const p = (await report("", sPlain)).body;
   check("without payments.view, no amount received anywhere", p.totals.received === null && p.groups.owner.every((g: { received: unknown }) => g.received === null), p.totals);
   check("own leads only", p.totals.all === 1, p.totals);
+  const byMonth = nov.groups.month.find((g: { key: string }) => g.key === "2026-11");
+  check("conversion is made of the leads' own won count, not the month's sales", all.groups.month.every((g: { leads: number; leadsWon: number; conversion: number | null }) => g.conversion === (g.leads ? Math.round((g.leadsWon / g.leads) * 1000) / 10 : null)) && byMonth?.leads === 2 && nov.totals.leadsWon === 1 && all.totals.leadsWon === all.totals.won, { byMonth, t: nov.totals });
   check("a bad date is refused", (await report("?from=2026-02-31")).status === 400);
   const [xl, xlPlain] = await Promise.all([report("?format=xlsx"), report("?format=xlsx", sPlain)]);
   const [rows, rowsPlain] = await Promise.all([readXlsx(xl.body), readXlsx(xlPlain.body)]);
-  check("export has the same figures", rows.some((r) => r["Grouped By"] === "City" && r.Name === "Sonipat" && r["Final Deal Value"] === 390000) && "Amount Received" in rows[0], rows.slice(0, 3));
+  check("export has the same figures", rows.some((r) => r["Grouped By"] === "City" && r.Name === "Sonipat" && r["Final Deal Value"] === 390000) && "Amount Received" in rows[0] && "Of Those Leads, Won So Far" in rows[0] && "Won (by Date Won)" in rows[0], rows.slice(0, 3));
   check("…without the received column when payments are hidden", rowsPlain.length > 0 && !("Amount Received" in rowsPlain[0]));
   check("export needs reports.view", (await report("?format=xlsx", sNone)).status === 403);
 

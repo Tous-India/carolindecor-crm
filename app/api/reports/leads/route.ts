@@ -38,11 +38,13 @@ export async function GET(request: NextRequest) {
     const columns: Column<Line>[] = [
       { header: "Grouped By", type: "text", value: (r) => REPORT_GROUP_LABELS[r.group] },
       { header: "Name", type: "text", value: (r) => r.label },
-      { header: "Leads", type: "number", value: (r) => r.leads },
-      { header: "Won", type: "number", value: (r) => r.won },
-      { header: "Lost", type: "number", value: (r) => r.lost },
-      { header: "Conversion %", type: "number", value: (r) => r.conversion },
+      // One heading serves every grouping here, so it names the date it uses.
+      { header: "New Leads", type: "number", value: (r) => r.leads },
+      { header: "Of Those Leads, Won So Far", type: "number", value: (r) => r.leadsWon },
+      { header: "Of Those Leads, Lost", type: "number", value: (r) => r.lost },
+      { header: "Conversion of Those Leads %", type: "number", value: (r) => r.conversion },
       { header: "Quotation Value", type: "number", value: (r) => r.quotationValue },
+      { header: "Won (by Date Won)", type: "number", value: (r) => r.won },
       { header: "Final Deal Value", type: "number", value: (r) => r.finalDealValue },
       ...(canSeePayments
         ? [{ header: "Amount Received", type: "number", value: (r) => r.received } as Column<Line>]
@@ -57,6 +59,7 @@ export async function GET(request: NextRequest) {
     totals: {
       all: report.total.leads,
       open: report.open,
+      leadsWon: report.total.leadsWon,
       won: report.total.won,
       lost: report.total.lost,
       conversionRate: report.total.conversion ?? 0,

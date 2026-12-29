@@ -24,6 +24,7 @@ import { formatCurrency } from "@/lib/format";
 import {
   REPORT_GROUP_LABELS,
   REPORT_GROUPS,
+  reportColumns,
   type computeForecast,
   type ReportGroup,
   type ReportRow,
@@ -36,6 +37,8 @@ type ReportData = {
   totals: {
     all: number;
     open: number;
+    /** Of these leads, won so far. `won` counts by the date won instead. */
+    leadsWon: number;
     won: number;
     lost: number;
     conversionRate: number;
@@ -146,6 +149,7 @@ function ReportBody({
   filtered: boolean;
 }) {
   const { totals, forecast } = data;
+  const names = reportColumns(filtered ? "in this period" : null);
   const nothing = totals.all === 0 && totals.won === 0 && !totals.received;
 
   return (
@@ -158,15 +162,15 @@ function ReportBody({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-            <StatCard label="Leads" value={String(totals.all)} pastel="sky" />
+            <StatCard label={names.leads} value={String(totals.all)} pastel="sky" />
             <StatCard label="Open" value={String(totals.open)} pastel="butter" />
-            <StatCard label="Won" value={String(totals.won)} pastel="mint" />
-            <StatCard label="Lost" value={String(totals.lost)} pastel="blush" />
-            <StatCard label="Conversion" value={percentText(totals.conversionRate)} pastel="peach" />
-            <StatCard label="Quotation value" value={formatCurrency(totals.quotationValue)} pastel="sky" />
-            <StatCard label="Final deal value" value={formatCurrency(totals.finalDealValue)} pastel="mint" />
+            <StatCard label={names.won} value={String(totals.won)} pastel="mint" />
+            <StatCard label={names.lost} value={String(totals.lost)} pastel="blush" />
+            <StatCard label={names.conversion} value={percentText(totals.all ? totals.conversionRate : null)} pastel="peach" />
+            <StatCard label={names.quotationValue} value={formatCurrency(totals.quotationValue)} pastel="sky" />
+            <StatCard label={names.finalDealValue} value={formatCurrency(totals.finalDealValue)} pastel="mint" />
             {totals.received !== null && (
-              <StatCard label="Amount received" value={formatCurrency(totals.received)} pastel="butter" />
+              <StatCard label={filtered ? names.received : "Amount received"} value={formatCurrency(totals.received)} pastel="butter" />
             )}
             <StatCard
               label="Average deal size"
@@ -176,9 +180,10 @@ function ReportBody({
           </div>
 
           <p className="text-xs text-ink-secondary">
-            Leads, lost and quotation value count by enquiry date. Won and deal value count by the date won, and
-            amount received by the date paid. Conversion is how many of the period&apos;s leads have been won so
-            far. Converted customers count as won; spam is left out.
+            A lead counts on the day it enquired, and a win on the day it was won, which can be in a later month.
+            Conversion looks only at the leads that enquired in the period: how many of them have been won so far,
+            whenever that was. Money counts on the day it was paid. Converted customers count as won; spam is left
+            out.
             {totals.wonWithoutValue > 0 &&
               ` ${totals.wonWithoutValue} won lead${totals.wonWithoutValue === 1 ? " has" : "s have"} no deal value and ${totals.wonWithoutValue === 1 ? "is" : "are"} not in the average.`}
             {totals.wonWithoutDate > 0 &&
@@ -203,7 +208,7 @@ function ReportBody({
                 </button>
               ))}
             </div>
-            <GroupTable group={group} rows={data.groups[group]} totals={totals} />
+            <GroupTable group={group} rows={data.groups[group]} totals={totals} filtered={filtered} />
           </div>
         </>
       )}
@@ -232,7 +237,17 @@ function ReportBody({
   );
 }
 
-function GroupTable({ group, rows, totals }: { group: ReportGroup; rows: Row[]; totals: ReportData["totals"] }) {
+function GroupTable({
+  group,
+  rows,
+  totals,
+  filtered,
+}: {
+  group: ReportGroup;
+  rows: Row[];
+  totals: ReportData["totals"];
+  filtered: boolean;
+}) {
   if (rows.length === 0) {
     return (
       <p className="py-4 text-sm text-ink-secondary">
@@ -268,19 +283,27 @@ function GroupTable({ group, rows, totals }: { group: ReportGroup; rows: Row[]; 
     );
   }
   const money = totals.received !== null;
+  // Enquired and won can only fall apart when the rows or the dates split time.
+  const when = group === "month" ? "this month" : filtered ? "in this period" : null;
+  const names = reportColumns(when);
+  // Long names wrap rather than push the table wider.
+  const head = `${th} min-w-24 whitespace-normal text-right align-bottom`;
+  // The line where "these leads" ends and "sales closed then" begins.
+  const split = when ? " border-l border-ink/10" : "";
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-ink/5 whitespace-nowrap text-sm">
         <thead>
           <tr>
-            <th className={`${th} text-left`}>{REPORT_GROUP_LABELS[group]}</th>
-            <th className={`${th} text-right`}>Leads</th>
-            <th className={`${th} text-right`}>Won</th>
-            <th className={`${th} text-right`}>Lost</th>
-            <th className={`${th} text-right`}>Conversion</th>
-            <th className={`${th} text-right`}>Quotation value</th>
-            <th className={`${th} text-right`}>Final deal value</th>
-            {money && <th className={`${th} text-right`}>Received</th>}
+            <th className={`${th} text-left align-bottom`}>{REPORT_GROUP_LABELS[group]}</th>
+            <th className={head}>{names.leads}</th>
+            <th className={head}>{names.leadsWon}</th>
+            <th className={head}>{names.lost}</th>
+            <th className={head}>{names.conversion}</th>
+            <th className={head}>{names.quotationValue}</th>
+            {when && <th className={head + split}>{names.won}</th>}
+            <th className={head}>{names.finalDealValue}</th>
+            {money && <th className={head}>{names.received}</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-ink/5">
@@ -288,10 +311,11 @@ function GroupTable({ group, rows, totals }: { group: ReportGroup; rows: Row[]; 
             <tr key={r.key}>
               <td className="px-3 py-2 text-ink">{r.label}</td>
               <td className={num}>{r.leads}</td>
-              <td className={num}>{r.won}</td>
+              <td className={num}>{when ? r.leadsWon : r.won}</td>
               <td className={num}>{r.lost}</td>
               <td className={num}>{percentText(r.conversion)}</td>
               <td className={num}>{formatCurrency(r.quotationValue)}</td>
+              {when && <td className={num + split}>{r.won}</td>}
               <td className={num}>{formatCurrency(r.finalDealValue)}</td>
               {money && <td className={num}>{formatCurrency(r.received ?? 0)}</td>}
             </tr>
@@ -301,10 +325,11 @@ function GroupTable({ group, rows, totals }: { group: ReportGroup; rows: Row[]; 
           <tr className="border-t border-ink/10 font-semibold text-ink">
             <td className="px-3 py-2">Total</td>
             <td className={num}>{totals.all}</td>
-            <td className={num}>{totals.won}</td>
+            <td className={num}>{when ? totals.leadsWon : totals.won}</td>
             <td className={num}>{totals.lost}</td>
             <td className={num}>{percentText(totals.all ? totals.conversionRate : null)}</td>
             <td className={num}>{formatCurrency(totals.quotationValue)}</td>
+            {when && <td className={num + split}>{totals.won}</td>}
             <td className={num}>{formatCurrency(totals.finalDealValue)}</td>
             {money && <td className={num}>{formatCurrency(totals.received ?? 0)}</td>}
           </tr>

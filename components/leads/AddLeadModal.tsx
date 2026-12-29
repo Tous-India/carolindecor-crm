@@ -31,7 +31,8 @@ const EMPTY_FORM = {
   email: "",
   clientType: "" as ClientType | "",
   interestedIn: [] as string[],
-  source: SOURCES[0] as string,
+  // Never preselected: a default here was saved as if someone had chosen it.
+  source: "",
   stage: "" as Stage | "",
   estimatedBudget: "",
   nextFollowUpDate: "",
@@ -187,6 +188,12 @@ export function AddLeadModal({
   }
 
   async function save(allowDuplicate: boolean) {
+    // The server checks this too; the picker can't use the browser's own
+    // "required", so say it here without a round trip.
+    if (!form.source && !(isEdit && !lead?.source)) {
+      setError("Choose a source.");
+      return;
+    }
     setError(null);
     setSubmitting(true);
 
@@ -336,7 +343,9 @@ export function AddLeadModal({
                               ariaLabel="Source"
                               value={form.source}
                               onValueChange={(v) => setForm((f) => ({ ...f, source: v }))}
-                              options={toOptions(SOURCES, form.source ? undefined : "Not recorded")}
+                              placeholder="Select"
+                              // Only an old lead that never had one may stay blank.
+                              options={toOptions(SOURCES, isEdit && !lead?.source ? "Not recorded" : undefined)}
                               triggerClassName="h-10"
                             />
                           </div>

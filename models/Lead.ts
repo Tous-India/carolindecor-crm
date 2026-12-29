@@ -97,6 +97,18 @@ const LeadSchema = new Schema(
     // Set only by the spreadsheet importer. Duplicates are allowed in by
     // design, so this is what makes an imported one identifiable later.
     importedAt: { type: Date, default: null },
+    // Set only for leads that came from the old tracking sheet. No defaults,
+    // so every other lead simply has none of them.
+    //
+    // sheetKey is mobile + enquiry date (see lib/trackerImport), and its
+    // unique index is what stops a second import creating the lead again.
+    // The sheet's own S.No can't do that: it is a formula, and renumbers when
+    // the sheet is sorted.
+    sheetKey: { type: String },
+    sheetSerial: { type: Number },
+    // The salesperson as the sheet names them, kept whether or not they
+    // have a login here.
+    sheetSalesperson: { type: String, trim: true },
     nextFollowUpDate: { type: Date, index: true },
     tags: { type: [String], default: [] },
     activityLog: { type: [ActivitySchema], default: [] },
@@ -108,6 +120,8 @@ const LeadSchema = new Schema(
 LeadSchema.index({ stage: 1 });
 LeadSchema.index({ source: 1 });
 LeadSchema.index({ city: 1 });
+// Partial, not plain unique: leads without a key must not collide on "missing".
+LeadSchema.index({ sheetKey: 1 }, { unique: true, partialFilterExpression: { sheetKey: { $type: "string" } } });
 
 // Keeps phoneNormalized in step with phone on every create and save —
 // manual add, edit, import, website intake. Runs on validate rather than

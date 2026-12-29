@@ -61,6 +61,8 @@ export type LeadClient = SiteFields & {
   clientType?: ClientType;
   interestedIn: InterestedIn[];
   source: Source;
+  /** Only on leads from the old tracking sheet: the name it had there. */
+  sheetSalesperson?: string;
   stage: Stage;
   owner: OwnerRef | string;
   estimatedBudget?: number;

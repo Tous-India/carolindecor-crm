@@ -373,6 +373,9 @@ export function LeadDetailModal({
                           mono
                         />
                         <Field label="Owner" value={(lead.owner as OwnerRef)?.name ?? "-"} />
+                        {lead.sheetSalesperson && (
+                          <Field label="Salesperson in Excel" value={lead.sheetSalesperson} />
+                        )}
                         <Field
                           label="Enquiry Date"
                           value={formatDate(enquiryDateOf(lead))}

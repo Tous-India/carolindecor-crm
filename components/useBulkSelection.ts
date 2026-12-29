@@ -58,6 +58,8 @@ export type BulkResult = {
   skipped: number;
   blocked?: number;
   blockedNames?: string[];
+  /** Leads not moved to Won because they have no final deal value. */
+  needsValue?: number;
 };
 
 /**
@@ -77,6 +79,9 @@ export function describeBulkResult(
     parts.push(
       `${result.blocked} skipped — ${result.blocked === 1 ? "it has" : "they have"} linked projects or service requests`
     );
+  }
+  if (result.needsValue) {
+    parts.push(`${result.needsValue} skipped — no final deal value yet`);
   }
   if (result.skipped) {
     parts.push(`${result.skipped} skipped — not yours to change`);

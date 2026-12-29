@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
-import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
+import { RefreshBar, Skeleton, TableSkeleton } from "@/components/Skeleton";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { useBoundedTableHeight } from "@/lib/useBoundedTableHeight";
 import { formatCurrency } from "@/lib/format";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
@@ -62,14 +65,14 @@ export default function ProjectsPage() {
     data: projects,
     isRefreshing,
     showSkeleton,
+    loadFailed,
+    hasLoaded,
     refresh,
     mutate,
   } = useCachedResource<ProjectClient[]>(
     `projects:${rangeQuery}`,
     (signal) =>
-      fetch(`/api/projects?${rangeQuery}`, { signal })
-        .then((res) => res.json())
-        .then((data) => data.projects ?? []),
+      fetchJson(`/api/projects?${rangeQuery}`, signal).then((data) => data.projects ?? []),
     EMPTY_PROJECTS
   );
 
@@ -112,10 +115,21 @@ export default function ProjectsPage() {
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">
           Total project value{range === "custom" ? "" : ` · ${RANGE_LABELS[range]}`}
         </p>
-        <p className="mt-1 font-mono text-2xl font-semibold text-ink">{formatCurrency(total)}</p>
-        <p className="mt-0.5 text-xs text-ink-secondary">
-          {projects.length} record{projects.length === 1 ? "" : "s"}
-        </p>
+        {hasLoaded ? (
+          <>
+            <p className="mt-1 font-mono text-2xl font-semibold text-ink">{formatCurrency(total)}</p>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              {projects.length} record{projects.length === 1 ? "" : "s"}
+            </p>
+          </>
+        ) : showSkeleton ? (
+          <>
+            <Skeleton className="mt-2 h-7 w-32" />
+            <Skeleton className="mt-1.5 h-3 w-16" />
+          </>
+        ) : (
+          <p className="mt-1 text-2xl font-semibold text-ink-secondary">—</p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -140,6 +154,8 @@ export default function ProjectsPage() {
 
       {showSkeleton ? (
         <TableSkeleton rows={6} columns={5} />
+      ) : loadFailed ? (
+        <LoadError what="projects" onRetry={refresh} />
       ) : projects.length === 0 ? (
         <EmptyState
           title={range === "all" ? "No projects" : "No projects in this period"}
@@ -187,9 +203,10 @@ export default function ProjectsPage() {
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Customer</th>
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Type</th>
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Status</th>
-                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Material</th>
-                  <th className="px-4 py-2.5 text-right font-medium text-ink-secondary">Amount</th>
-                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Date</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Steel grade</th>
+                  <th className="px-4 py-2.5 text-right font-medium text-ink-secondary">Contract value</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Order date</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Handover date</th>
                   <th className="px-4 py-2.5 text-left font-medium text-ink-secondary">Owner</th>
                 </tr>
               </thead>
@@ -218,7 +235,14 @@ export default function ProjectsPage() {
                         "-"
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-ink-secondary">{inv.type}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5">
+                      <Link
+                        href={`/customers/projects/${inv._id}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {inv.type}
+                      </Link>
+                    </td>
                     <td className="px-4 py-2.5">
                       {/* mutate, not refresh: the pill is optimistic and
                           rolls itself back on failure, so refetching the
@@ -242,6 +266,9 @@ export default function ProjectsPage() {
                     </td>
                     <td className="px-4 py-2.5 font-mono text-ink-secondary">
                       {formatDate(inv.projectDate)}
+                    </td>
+                    <td className="px-4 py-2.5 font-mono text-ink-secondary">
+                      {formatDate(inv.completedDate)}
                     </td>
                     <td className="px-4 py-2.5 text-ink-secondary">
                       {((inv.customer as CustomerRef)?.owner as OwnerRef)?.name ?? "-"}

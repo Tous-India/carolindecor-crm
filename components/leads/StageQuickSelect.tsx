@@ -2,57 +2,33 @@
 
 import { useState } from "react";
 import { StageSelect } from "@/components/leads/StageSelect";
+import { useStageChange } from "@/components/leads/useStageChange";
 import type { Stage } from "@/lib/constants";
 import type { LeadClient } from "@/lib/types";
 
 export function StageQuickSelect({
   lead,
-  onChanged,
-  onConverted,
+  ...handlers
 }: {
   lead: LeadClient;
   onChanged: (updated: LeadClient) => void;
-  /** Fired when this stage change auto-created a Customer record. */
   onConverted?: (customerId: string) => void;
+  onError?: (message: string) => void;
 }) {
-  const [saving, setSaving] = useState(false);
+  const { changeStage, savingId } = useStageChange<LeadClient>(handlers);
   const [flash, setFlash] = useState(false);
 
-  async function handleChange(newStage: Stage) {
-    if (newStage === lead.stage || saving) return;
-
-    const previous = lead;
-    setSaving(true);
-    onChanged({ ...lead, stage: newStage });
-
-    const res = await fetch(`/api/leads/${lead._id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stage: newStage }),
-    });
-
-    setSaving(false);
-
-    if (!res.ok) {
-      onChanged(previous);
-      return;
-    }
-
-    const data = await res.json();
-    onChanged(data.lead);
+  async function handleChange(stage: Stage) {
+    if (!(await changeStage(lead, stage))) return;
     setFlash(true);
     setTimeout(() => setFlash(false), 500);
-
-    if (data.customerCreated && data.convertedCustomerId) {
-      onConverted?.(data.convertedCustomerId);
-    }
   }
 
   return (
     <StageSelect
       value={lead.stage}
       onValueChange={handleChange}
-      disabled={saving}
+      disabled={savingId !== null}
       triggerClassName={flash ? "scale-110" : "scale-100"}
     />
   );

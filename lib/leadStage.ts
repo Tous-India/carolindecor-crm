@@ -1,4 +1,5 @@
-import type { Stage } from "@/lib/constants";
+import { LOST_REASONS, LOST_REASON_OTHER, STAGES, type LostReason, type Stage } from "@/lib/constants";
+import { parseChoice, parseMoney } from "@/lib/recordFields";
 
 /**
  * What changing a lead's stage does besides changing the stage.
@@ -49,6 +50,87 @@ export function stageTimestamps(input: {
   }
 
   return { lostAt, wonAt };
+}
+
+export type StageCheck =
+  | {
+      ok: true;
+      /** Fields to write along with the stage. Empty when nothing changes. */
+      set: { lostReason?: LostReason; lostNote?: string; finalDealValue?: number };
+    }
+  | { ok: false; error: string; needs?: "lost" | "won" };
+
+/**
+ * The one rule for what Won and Lost require.
+ *
+ *  - entering Lost needs a reason, given now. A reason left over from an
+ *    earlier loss is not reused: the lead may have been lost for something
+ *    else this time. "Other" needs a note.
+ *  - entering Won needs a final deal value, given now or already recorded.
+ *  - while a lead stays Won or Lost, what was recorded can be corrected but
+ *    not blanked out.
+ *
+ * It bites on ENTRY. A lead that was Won or Lost before these fields existed
+ * has neither, and must still accept a new phone number or follow-up date.
+ *
+ * Used by the edit route, the bulk route, conversion and the importer.
+ */
+export function checkStageChange(input: {
+  previous: string | null | undefined;
+  next: unknown;
+  /** The request body: only keys that are present are considered. */
+  given: Record<string, unknown>;
+  stored?: { lostReason?: string | null; finalDealValue?: number | null };
+  /** A converted lead counts as Won whatever its stage says. */
+  isConverted?: boolean;
+}): StageCheck {
+  const { previous, next, given, stored = {}, isConverted = false } = input;
+  if (typeof next !== "string" || !(STAGES as readonly string[]).includes(next)) {
+    return { ok: false, error: `Stage must be one of: ${STAGES.join(", ")}.` };
+  }
+  const entering = previous !== next;
+  const set: { lostReason?: LostReason; lostNote?: string; finalDealValue?: number } = {};
+
+  if (next === "Lost") {
+    const touched = "lostReason" in given || "lostNote" in given;
+    if (entering || touched) {
+      const raw = "lostReason" in given || entering ? given.lostReason : stored.lostReason;
+      const reason = parseChoice(raw, LOST_REASONS, "Lost reason");
+      if (!reason.ok) return { ...reason, needs: "lost" };
+      if (!reason.value) {
+        // An old Lost lead with no reason, saved from a form that sends the
+        // blank along with everything else, is not trying to clear anything.
+        if (entering || stored.lostReason) {
+          return { ok: false, error: "Choose why this lead was lost.", needs: "lost" };
+        }
+      } else {
+        const note = typeof given.lostNote === "string" ? given.lostNote.trim() : "";
+        if (note.length > 500) {
+          return { ok: false, error: "The lost note is too long (500 characters at most).", needs: "lost" };
+        }
+        if (reason.value === LOST_REASON_OTHER && !note) {
+          return { ok: false, error: "Add a note saying why this lead was lost.", needs: "lost" };
+        }
+        set.lostReason = reason.value;
+        set.lostNote = note;
+      }
+    }
+  }
+
+  if (next === "Won" || isConverted) {
+    if ("finalDealValue" in given) {
+      const value = parseMoney(given.finalDealValue, "Final deal value");
+      if (!value.ok) return { ...value, needs: "won" };
+      if (value.value !== null) set.finalDealValue = value.value;
+      else if ((next === "Won" && entering) || stored.finalDealValue) {
+        return { ok: false, error: "Enter the final deal value to mark this lead as Won.", needs: "won" };
+      }
+    } else if (next === "Won" && entering && !stored.finalDealValue) {
+      return { ok: false, error: "Enter the final deal value to mark this lead as Won.", needs: "won" };
+    }
+  }
+
+  return { ok: true, set };
 }
 
 export function stageChangeText(previous: string | null | undefined, next: string) {

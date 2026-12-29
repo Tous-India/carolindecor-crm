@@ -23,6 +23,8 @@ import { STAGE_HEX, UNASSIGNED_OWNER, type Stage } from "@/lib/constants";
 import { formatCurrency } from "@/lib/format";
 import { daysBetween, isOverdue, startOfToday } from "@/lib/followupDates";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { DashboardSkeleton, RefreshBar } from "@/components/Skeleton";
 import { formatDate, humaniseDatesInText } from "@/lib/formatDate";
 
@@ -47,6 +49,13 @@ type DashboardData = {
      */
     unassignedLeads: number | null;
     unassignedCustomers: number | null;
+  };
+  attention: {
+    stuckLeads: number;
+    leadsWithoutFollowUp: number;
+    overdueFollowUps: number;
+    /** null for anyone who may not view payments. */
+    overduePayments: { count: number; amount: number } | null;
   };
   leadsByStage: { stage: Stage; count: number }[];
   leadsBySource: { source: string; count: number }[];
@@ -107,18 +116,54 @@ function MetricCard({
   );
 }
 
+/** What is waiting on someone. Each number opens the list behind it. */
+function AttentionLinks({ attention }: { attention: DashboardData["attention"] }) {
+  const { overduePayments } = attention;
+  const items = [
+    { label: "Stuck leads", count: attention.stuckLeads, href: "/leads/followups?window=stuck" },
+    { label: "Overdue follow-ups", count: attention.overdueFollowUps, href: "/leads/followups?window=overdue" },
+    { label: "Leads with no follow-up date", count: attention.leadsWithoutFollowUp, href: "/leads/followups?window=nodate" },
+    ...(overduePayments
+      ? [
+          {
+            label: "Overdue payments",
+            count: overduePayments.count,
+            note: overduePayments.count ? formatCurrency(overduePayments.amount) : undefined,
+            href: "/customers/payments?show=Overdue",
+          },
+        ]
+      : []),
+  ];
+  return (
+    <section aria-label="Needs attention" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {items.map((item: { label: string; count: number; href: string; note?: string }) => (
+        <Link
+          key={item.label}
+          href={item.href}
+          className={`rounded-brand border bg-white px-4 py-3 shadow-sm transition-colors hover:bg-sidebar/40 ${
+            item.count ? "border-danger/30" : "border-ink/5"
+          }`}
+        >
+          <span className="block text-xs font-medium text-ink-secondary">{item.label}</span>
+          <span className={`font-mono text-xl font-semibold ${item.count ? "text-danger" : "text-ink"}`}>
+            {item.count}
+          </span>
+          {item.note && <span className="ml-2 font-mono text-xs text-ink-secondary">{item.note}</span>}
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 export default function DashboardPage() {
   const {
     data,
     isRefreshing,
     showSkeleton,
-    hasLoaded,
+    refresh,
   } = useCachedResource<DashboardData | null>(
     "dashboard",
-    (signal) =>
-      fetch("/api/dashboard", { signal })
-        .then((res) => res.json())
-        .then((d) => (d.error ? null : d)),
+    (signal) => fetchJson("/api/dashboard", signal),
     null
   );
   const [viewLeadId, setViewLeadId] = useState<string | null>(null);
@@ -133,16 +178,10 @@ export default function DashboardPage() {
     [data]
   );
 
-  // Skeleton only on a cold load that has actually been felt; a revisit
+  // Skeleton only on a cold load; a revisit
   // renders the cached dashboard immediately and updates in place.
   if (showSkeleton) return <DashboardSkeleton />;
-  if (!data) {
-    return hasLoaded ? (
-      <p className="text-sm text-ink-secondary">Could not load dashboard.</p>
-    ) : (
-      <DashboardSkeleton />
-    );
-  }
+  if (!data) return <LoadError what="the dashboard" onRetry={refresh} />;
 
   const { metrics } = data;
 
@@ -221,6 +260,8 @@ export default function DashboardPage() {
           pastel="sky"
         />
       </div>
+
+      <AttentionLinks attention={data.attention} />
 
       {/* Unassigned records.
           Its own row rather than an eighth metric card, and only when there

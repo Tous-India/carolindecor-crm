@@ -6,6 +6,8 @@ import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { EmptyState } from "@/components/EmptyState";
 import { LeadDetailModal } from "@/components/leads/LeadDetailModal";
 import { RecordDeepLink } from "@/components/RecordDeepLink";
+import { FilterDeepLink } from "@/components/FilterDeepLink";
+import { STUCK_AFTER_DAYS } from "@/lib/attention";
 import { LeadsTable } from "@/components/leads/LeadsTable";
 import { AddLeadModal } from "@/components/leads/AddLeadModal";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
@@ -24,6 +26,8 @@ import {
   type FollowUpWindow,
 } from "@/lib/followupDates";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import type { LeadClient, TeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
@@ -60,14 +64,16 @@ export default function FollowUpsPage() {
     data: payload,
     isRefreshing,
     showSkeleton,
+    loadFailed,
     refresh,
     mutate,
   } = useCachedResource<FollowUpPayload>(
     `followups:${window}`,
     (signal) =>
-      fetch(`/api/leads/followups?window=${window}`, { signal })
-        .then((res) => res.json())
-        .then((data) => ({ leads: data.leads ?? [], counts: data.counts ?? null })),
+      fetchJson(`/api/leads/followups?window=${window}`, signal).then((data) => ({
+        leads: data.leads ?? [],
+        counts: data.counts ?? null,
+      })),
     EMPTY_PAYLOAD
   );
 
@@ -176,8 +182,18 @@ export default function FollowUpsPage() {
         })}
       </div>
 
+      {(window === "stuck" || window === "nodate") && (
+        <p className="text-sm text-ink-secondary">
+          {window === "stuck"
+            ? `Open leads not contacted or updated for more than ${STUCK_AFTER_DAYS} days, longest wait first.`
+            : "Open leads with no follow-up date."}
+        </p>
+      )}
+
       {showSkeleton ? (
         <TableSkeleton rows={5} columns={7} />
+      ) : loadFailed ? (
+        <LoadError what="follow-ups" onRetry={refresh} />
       ) : leads.length === 0 ? (
         <EmptyState
           title={`No follow-ups — ${FOLLOW_UP_WINDOW_LABELS[window].toLowerCase()}`}
@@ -227,6 +243,7 @@ export default function FollowUpsPage() {
             refresh();
             setToast("Follow-up date updated");
           }}
+          onStageError={(text) => setToast({ text, tone: "danger" })}
           onStageConverted={() => {
             refresh();
             setToast("Lead converted — customer record created. Moved to Customers.");
@@ -280,6 +297,14 @@ export default function FollowUpsPage() {
           bouncing to the full list loses the window tabs and the counts that
           make the next call obvious. */}
       <RecordDeepLink param="lead" onOpen={setViewLeadId} />
+      {/* /leads/followups?window=stuck, from the dashboard. */}
+      <FilterDeepLink
+        param="window"
+        onApply={(value) => {
+          const wanted = FOLLOW_UP_WINDOWS.find((w) => w === value);
+          if (wanted) setWindow(wanted);
+        }}
+      />
 
       <LeadDetailModal
         leadId={viewLeadId}

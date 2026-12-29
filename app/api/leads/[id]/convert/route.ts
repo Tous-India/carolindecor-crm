@@ -5,10 +5,13 @@ import { Customer } from "@/models/Customer";
 import { getSessionUser, leadScopeFilter, requireRecordOwnership } from "@/lib/session";
 import { convertLeadToCustomer } from "@/lib/convertLead";
 import { requirePermission } from "@/lib/permissions.server";
-import { lastWonEntryDate, stageChangeText, stageTimestamps } from "@/lib/leadStage";
+import { checkStageChange, lastWonEntryDate, stageChangeText, stageTimestamps } from "@/lib/leadStage";
+import { moneyChangeNotes } from "@/lib/recordFields";
+
+const NO_MOBILE_TO_CONVERT = "Add a mobile number to this lead before converting it to a customer.";
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const user = await getSessionUser();
@@ -36,9 +39,34 @@ export async function POST(
     );
   }
 
-  // NOTE: conversion currently works from any stage, New included, and sets
-  // the stage to Won without asking for a deal value. Phase 3 puts it under
-  // the same rules as moving to Won.
+  // Converting IS winning, so it follows the same rule as moving to Won and
+  // can't be used to skip the deal value. Checked before anything is created:
+  // a refused conversion must leave no customer behind. An already converted
+  // lead skips it and gets the 409 below, which carries the customer's id.
+  const body = await request.json().catch(() => ({}));
+  const alreadyConverted = await Customer.exists({ convertedFromLead: lead._id });
+  if (!alreadyConverted) {
+    if (!lead.phone) {
+      return NextResponse.json({ error: NO_MOBILE_TO_CONVERT }, { status: 400 });
+    }
+    const check = checkStageChange({
+      previous: null,
+      next: "Won",
+      given: body && typeof body === "object" ? body : {},
+      stored: { finalDealValue: lead.finalDealValue },
+    });
+    if (!check.ok) {
+      return NextResponse.json({ error: check.error, needs: check.needs }, { status: 400 });
+    }
+    if (check.set.finalDealValue !== undefined) {
+      const before = { quotationValue: lead.quotationValue, finalDealValue: lead.finalDealValue };
+      lead.finalDealValue = check.set.finalDealValue;
+      for (const text of moneyChangeNotes(before, lead)) {
+        lead.activityLog.push({ type: "note", text, date: new Date(), by: user.id });
+      }
+    }
+  }
+
   const { customerId, created } = await convertLeadToCustomer(lead, user.id);
 
   if (!created) {

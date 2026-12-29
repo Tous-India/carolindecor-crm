@@ -14,6 +14,8 @@ import { Toast, type ToastMessage } from "@/components/Toast";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import type { TeamMember } from "@/lib/types";
 
 type TeamPayload = {
@@ -38,13 +40,12 @@ export default function TeamPage() {
     data: { members },
     isRefreshing,
     showSkeleton,
+    loadFailed,
     refresh: loadData,
   } = useCachedResource<TeamPayload>(
     "team",
     (signal) =>
-      fetch("/api/team", { signal })
-        .then((res) => res.json())
-        .then((teamData) => ({ members: teamData.members ?? [] })),
+      fetchJson("/api/team", signal).then((teamData) => ({ members: teamData.members ?? [] })),
     EMPTY_TEAM
   );
 
@@ -160,6 +161,7 @@ export default function TeamPage() {
   }
 
   if (showSkeleton) return <TableSkeleton rows={5} columns={5} />;
+  if (loadFailed) return <LoadError what="the team" onRetry={loadData} />;
 
   return (
     <div className="space-y-8">

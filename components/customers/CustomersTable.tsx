@@ -9,6 +9,8 @@ import type { CustomerClient, OwnerRef, TeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
 import { OwnerQuickSelect } from "@/components/OwnerQuickSelect";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
+import { useCanEditRecord } from "@/components/WhatsAppButton";
+import { openWhatsApp } from "@/lib/whatsapp";
 
 export function CustomersTable({
   customers,
@@ -44,6 +46,7 @@ export function CustomersTable({
     onToggleAll: () => void;
   };
 }) {
+  const canEdit = useCanEditRecord("customers");
   const boundedRef = useBoundedTableHeight({ group: "record-lists" });
 
   /** Shared with the detail modal's action bar — see lib/recordActions. */
@@ -55,6 +58,7 @@ export function CustomersTable({
       onEdit,
       onDelete,
       onLogCall,
+      onWhatsApp: canEdit(customer) ? (c) => void openWhatsApp("customers", c) : undefined,
     });
   }
 

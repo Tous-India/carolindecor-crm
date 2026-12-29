@@ -16,12 +16,16 @@ import { CustomerDetailModal } from "@/components/customers/CustomerDetailModal"
 import { Toast, type ToastMessage } from "@/components/Toast";
 import { CallLogModal, type CallLogTarget } from "@/components/CallLogModal";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { useStageOutcome } from "@/components/leads/StageOutcomeDialog";
 import { LeadBulkBar } from "@/components/leads/LeadBulkBar";
 import { useBulkSelection } from "@/components/useBulkSelection";
 import {
+  CITIES,
   CLIENT_TYPES,
   FILTERABLE_STAGES,
   INTERESTED_IN_OPTIONS,
+  LOST_REASONS,
+  SECTORS,
   SOURCES,
   UNASSIGNED_LABEL,
   UNASSIGNED_OWNER,
@@ -34,6 +38,8 @@ import { HeaderIconButton } from "@/components/HeaderIconButton";
 import { ImportDialog } from "@/components/leads/ImportDialog";
 import { onLeadCreated } from "@/lib/leadEvents";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import type { LeadClient, TeamMember } from "@/lib/types";
 import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
@@ -47,8 +53,18 @@ const EMPTY_FILTERS = {
   source: "",
   clientType: "",
   interestedIn: "",
+  city: "",
+  sector: "",
+  lostReason: "",
   owner: "",
+  /** "1" shows only leads missing a source, name or mobile. */
+  needsDetails: "",
 };
+
+const DETAILS_OPTIONS = [
+  { value: "", label: "Any details" },
+  { value: "1", label: "Needs details" },
+];
 
 export default function AllLeadsPage() {
   const { can } = usePermissions();
@@ -62,6 +78,7 @@ export default function AllLeadsPage() {
   const canExport = canViewAll || can("leads.create");
 
   const confirm = useConfirm();
+  const askOutcome = useStageOutcome();
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
@@ -114,14 +131,14 @@ export default function AllLeadsPage() {
     data: leads,
     isRefreshing,
     showSkeleton,
+    loadFailed,
+    hasLoaded,
     refresh,
     mutate: setLeads,
   } = useCachedResource<LeadClient[]>(
     `leads:${baseQuery}`,
     (signal) =>
-      fetch(`/api/leads?${baseQuery}`, { signal })
-        .then((res) => res.json())
-        .then((data) => data.leads ?? []),
+      fetchJson(`/api/leads?${baseQuery}`, signal).then((data) => data.leads ?? []),
     EMPTY_LEADS
   );
 
@@ -129,28 +146,35 @@ export default function AllLeadsPage() {
   // key resolves to nothing without a request.
   const {
     data: spamLeads,
+    showSkeleton: spamSkeleton,
+    loadFailed: spamFailed,
     refresh: refreshSpam,
     mutate: setSpamLeads,
   } = useCachedResource<LeadClient[]>(
     inSpamView ? `leads:spam:${baseQuery}` : "leads:spam:idle",
     (signal) =>
       inSpamView
-        ? fetch(`/api/leads?${baseQuery}&view=spam`, { signal })
-            .then((res) => res.json())
-            .then((data) => data.leads ?? [])
+        ? fetchJson(`/api/leads?${baseQuery}&view=spam`, signal).then((data) => data.leads ?? [])
         : Promise.resolve(EMPTY_LEADS),
     EMPTY_LEADS
   );
 
   // Always shown on the Spam tab, so a wrongly flagged enquiry gets noticed.
-  const { data: spamCount, refresh: refreshSpamCount } = useCachedResource<number>(
+  const {
+    data: spamCount,
+    hasLoaded: spamCountLoaded,
+    refresh: refreshSpamCount,
+  } = useCachedResource<number>(
     "leads:spam-count",
     (signal) =>
-      fetch("/api/leads/spam-count", { signal })
-        .then((res) => res.json())
-        .then((data) => (typeof data.count === "number" ? data.count : 0)),
+      fetchJson("/api/leads/spam-count", signal).then((data) =>
+        typeof data.count === "number" ? data.count : 0
+      ),
     0
   );
+
+  /** " (12)" once the number is known, nothing before: never a false zero. */
+  const tabCount = (n: number, known = hasLoaded) => (known ? ` (${n})` : "");
 
   /** Edits merge into whichever list is on screen. */
   const setVisible = inSpamView ? setSpamLeads : setLeads;
@@ -237,15 +261,20 @@ export default function AllLeadsPage() {
   }
 
   async function handleConvert(lead: LeadClient) {
-    const ok = await confirm({
+    const outcome = await askOutcome({
+      stage: "Won",
       title: `Convert "${lead.name}" to a customer?`,
-      message:
-        "The lead is kept as a historical record and its stage is set to Won.",
+      message: "The lead is kept as a historical record and its stage is set to Won.",
       confirmLabel: "Convert",
+      finalDealValue: lead.finalDealValue,
     });
-    if (!ok) return;
+    if (!outcome) return;
 
-    const res = await fetch(`/api/leads/${lead._id}/convert`, { method: "POST" });
+    const res = await fetch(`/api/leads/${lead._id}/convert`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(outcome),
+    });
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok) {
@@ -343,7 +372,7 @@ export default function AllLeadsPage() {
           {/* Exporting is a read of what you can already see, so it follows
               read breadth rather than needing its own permission. */}
           {canExport ? (
-            <ExportDialog entity="leads" viewParams={filterQuery} count={sortedLeads.length} />
+            <ExportDialog entity="leads" viewParams={filterQuery} count={hasLoaded ? sortedLeads.length : null} />
           ) : null}
           {can("leads.create") && (
             <ImportDialog
@@ -363,7 +392,7 @@ export default function AllLeadsPage() {
       <ExportDialog
         entity="leads"
         viewParams={filterQuery}
-        count={sortedLeads.length}
+        count={hasLoaded ? sortedLeads.length : null}
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
@@ -389,7 +418,7 @@ export default function AllLeadsPage() {
               selectedStage === "All"
             )}`}
           >
-            All ({sortedLeads.length})
+            All{tabCount(sortedLeads.length)}
           </button>
           <button
             type="button"
@@ -401,7 +430,7 @@ export default function AllLeadsPage() {
             }`}
           >
             <Flame size={14} fill={selectedStage === "Hot" ? "currentColor" : "none"} />
-            Hot ({hotCount})
+            Hot{tabCount(hotCount)}
           </button>
           {/* STAGE_TABS, not FILTERABLE_STAGES — no Won tab, and nothing for
               one to show: the leads route excludes Won from this list, so it
@@ -416,7 +445,8 @@ export default function AllLeadsPage() {
                 stage
               )}`}
             >
-              {stage} ({counts[stage]})
+              {stage}
+              {tabCount(counts[stage])}
             </button>
           ))}
           {/* Last, and visually apart: not a stage but a separate list. The
@@ -431,7 +461,7 @@ export default function AllLeadsPage() {
             }`}
           >
             <ShieldAlert size={14} />
-            Spam ({spamCount})
+            Spam{tabCount(spamCount, spamCountLoaded)}
           </button>
         </div>
       </div>
@@ -447,6 +477,15 @@ export default function AllLeadsPage() {
 
       {/* Desktop filters — md and above */}
       <div className="hidden flex-wrap items-center gap-2 md:flex">
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by missing details"
+            value={filters.needsDetails}
+            onValueChange={(v) => updateFilter("needsDetails", v)}
+            options={DETAILS_OPTIONS}
+            triggerClassName={filterTrigger}
+          />
+        </div>
         <div className={filterWidth}>
           <SelectField
             ariaLabel="Filter by source"
@@ -471,6 +510,33 @@ export default function AllLeadsPage() {
             value={filters.interestedIn}
             onValueChange={(v) => updateFilter("interestedIn", v)}
             options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by city"
+            value={filters.city}
+            onValueChange={(v) => updateFilter("city", v)}
+            options={toOptions(CITIES, "All cities")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by sector or society"
+            value={filters.sector}
+            onValueChange={(v) => updateFilter("sector", v)}
+            options={toOptions(SECTORS, "All sectors / societies")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by lost reason"
+            value={filters.lostReason}
+            onValueChange={(v) => updateFilter("lostReason", v)}
+            options={toOptions(LOST_REASONS, "Any lost reason")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -509,8 +575,10 @@ export default function AllLeadsPage() {
         )}
       </button>
 
-      {showSkeleton ? (
+      {(inSpamView ? spamSkeleton : showSkeleton) ? (
         <TableSkeleton rows={6} columns={7} />
+      ) : (inSpamView ? spamFailed : loadFailed) ? (
+        <LoadError what="leads" onRetry={refreshAll} />
       ) : sortedLeads.length === 0 && !inSpamView && !q && activeFilterCount === 0 ? (
         <EmptyState
           title="No leads yet"
@@ -575,6 +643,7 @@ export default function AllLeadsPage() {
                   refresh();
                   setToast("Lead converted — customer record created. Moved to Customers.");
                 }}
+                onStageError={(text) => setToast({ text, tone: "danger" })}
                 onConvert={handleConvert}
                 onViewCustomer={setViewCustomerId}
               />
@@ -620,6 +689,18 @@ export default function AllLeadsPage() {
 
                   <div className="mt-4 flex-1 space-y-4 overflow-y-auto">
                     <div>
+                      <label className="block text-sm font-medium text-ink">Details</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Missing details"
+                          value={draftFilters.needsDetails}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, needsDetails: v }))}
+                          options={DETAILS_OPTIONS}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
                       <label className="block text-sm font-medium text-ink">Source</label>
                       <div className="mt-1">
                         <SelectField
@@ -651,6 +732,42 @@ export default function AllLeadsPage() {
                           value={draftFilters.interestedIn}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, interestedIn: v }))}
                           options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">City</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="City"
+                          value={draftFilters.city}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, city: v }))}
+                          options={toOptions(CITIES, "All cities")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Sector / Society</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Sector / Society"
+                          value={draftFilters.sector}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, sector: v }))}
+                          options={toOptions(SECTORS, "All sectors / societies")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Lost Reason</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Lost Reason"
+                          value={draftFilters.lostReason}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, lostReason: v }))}
+                          options={toOptions(LOST_REASONS, "Any lost reason")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>

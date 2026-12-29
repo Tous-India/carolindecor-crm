@@ -31,6 +31,8 @@ export const PROJECT_CHANGED_EVENT = "carol-indecor:project-changed";
 export function emitProjectChanged() {
   invalidateResourceCache("projects:");
   invalidateResourceCache("customers:");
+  invalidateResourceCache("project:");
+  invalidateResourceCache("payments:");
   window.dispatchEvent(new CustomEvent(PROJECT_CHANGED_EVENT));
 }
 

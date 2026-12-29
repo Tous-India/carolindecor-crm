@@ -3,12 +3,11 @@
 import { InterestedInTags } from "@/components/InterestedInPicker";
 import { SelectField } from "@/components/SelectField";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Trash2, X } from "lucide-react";
 import {
-  PROJECT_TYPES,
-  PROJECT_MATERIALS,
   SERVICE_REQUEST_TYPES,
   SERVICE_REQUEST_STATUSES,
   type ServiceRequestStatus,
@@ -19,6 +18,7 @@ import { CallLogModal, type CallLogTarget } from "@/components/CallLogModal";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { RecordActionBar } from "@/components/RecordActionBar";
+import { AddProjectModal } from "@/components/customers/AddProjectModal";
 import { AddCustomerModal } from "@/components/customers/AddCustomerModal";
 import { ProjectStatusQuickSelect } from "@/components/customers/ProjectStatusSelect";
 import { emitProjectChanged, onProjectChanged } from "@/lib/projectEvents";
@@ -26,6 +26,11 @@ import { buildCustomerActions } from "@/lib/recordActions";
 import type { CustomerClient, ProjectClient, OwnerRef, ServiceRequestClient } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
 import { MODAL_PANEL } from "@/lib/modalCard";
+import { DetailField as Field, SiteDetails } from "@/components/SiteFields";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { LoadError } from "@/components/LoadError";
+import { Skeleton } from "@/components/Skeleton";
+import { fetchJson } from "@/lib/fetchJson";
 
 const SR_STATUS_STYLES: Record<ServiceRequestStatus, string> = {
   Open: "bg-sky text-ink",
@@ -34,28 +39,11 @@ const SR_STATUS_STYLES: Record<ServiceRequestStatus, string> = {
   Cancelled: "bg-neutral-pastel text-ink-secondary",
 };
 
-function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div>
-      <p className="text-xs text-ink-secondary">{label}</p>
-      <p className={`text-ink ${mono ? "font-mono" : ""}`}>{value}</p>
-    </div>
-  );
-}
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p className="text-xs font-semibold uppercase tracking-wide text-ink-secondary">{children}</p>
   );
 }
-
-const EMPTY_PROJECT = {
-  type: PROJECT_TYPES[0] as string,
-  material: "" as string,
-  amount: "",
-  projectDate: "",
-  notes: "",
-};
 
 const EMPTY_SR = {
   type: SERVICE_REQUEST_TYPES[0] as string,
@@ -79,7 +67,12 @@ export function CustomerDetailModal({
   const [customer, setCustomer] = useState<CustomerClient | null>(null);
   const [projects, setProjects] = useState<ProjectClient[]>([]);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestClient[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // Projects and service requests load separately from the record. Until they
+  // have, "none yet" would be a guess.
+  const [relatedState, setRelatedState] = useState<"loading" | "loaded" | "failed">("loading");
+  // Bumped by Retry to run the load again.
+  const [attempt, setAttempt] = useState(0);
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   // See LeadDetailModal for why the call logger lives inside this modal.
@@ -87,21 +80,44 @@ export function CustomerDetailModal({
   const [submittingNote, setSubmittingNote] = useState(false);
 
   const [showInvForm, setShowInvForm] = useState(false);
-  const [projForm, setProjForm] = useState(EMPTY_PROJECT);
-  const [savingInv, setSavingInv] = useState(false);
+  // A refused delete or status change, shown under the projects.
+  const [projectError, setProjectError] = useState<string | null>(null);
 
   const [showSrForm, setShowSrForm] = useState(false);
   const [srForm, setSrForm] = useState(EMPTY_SR);
   const [savingSr, setSavingSr] = useState(false);
 
-  const loadRelated = useCallback(async (id: string) => {
-    const [invRes, srRes] = await Promise.all([
-      fetch(`/api/projects?customer=${id}`).then((r) => r.json()),
-      fetch(`/api/service-requests?customer=${id}`).then((r) => r.json()),
-    ]);
-    setProjects(invRes.projects ?? []);
-    setServiceRequests(srRes.serviceRequests ?? []);
-  }, []);
+  const loadRelated = useCallback(
+    (id: string, signal?: AbortSignal) =>
+      Promise.all([
+        fetchJson(`/api/projects?customer=${id}`, signal),
+        fetchJson(`/api/service-requests?customer=${id}`, signal),
+      ])
+        .then(([invRes, srRes]) => {
+          setProjects(invRes.projects ?? []);
+          setServiceRequests(srRes.serviceRequests ?? []);
+          setRelatedState("loaded");
+        })
+        .catch(() => {
+          // A failed re-read keeps the rows already on screen.
+          if (!signal?.aborted) setRelatedState((s) => (s === "loaded" ? s : "failed"));
+        }),
+    []
+  );
+
+  // Start clean for each customer — see LeadDetailModal.
+  const [shownId, setShownId] = useState(customerId);
+  if (shownId !== customerId) {
+    setShownId(customerId);
+    setCustomer(null);
+    setProjects([]);
+    setServiceRequests([]);
+    setRelatedState("loading");
+    setLoadFailed(false);
+    setShowInvForm(false);
+    setProjectError(null);
+    setShowSrForm(false);
+  }
 
   // A project changed from the Projects table while this modal is open —
   // possible via a deep link, and certain once two tabs are involved. Only
@@ -113,26 +129,48 @@ export function CustomerDetailModal({
   }, [customerId, loadRelated]);
 
   useEffect(() => {
-    if (!customerId) {
-      setCustomer(null);
-      setProjects([]);
-      setServiceRequests([]);
-      setShowInvForm(false);
-      setShowSrForm(false);
-      return;
-    }
-    setLoading(true);
-    fetch(`/api/customers/${customerId}`)
-      .then((res) => res.json())
-      .then((data) => setCustomer(data.customer ?? null))
-      .finally(() => setLoading(false));
-    loadRelated(customerId);
-  }, [customerId, loadRelated]);
+    if (!customerId) return;
+    const abort = new AbortController();
+    fetchJson(`/api/customers/${customerId}`, abort.signal)
+      .then((data) => setCustomer(data.customer))
+      .catch(() => {
+        if (!abort.signal.aborted) setLoadFailed(true);
+      });
+    void loadRelated(customerId, abort.signal);
+    return () => abort.abort();
+  }, [customerId, loadRelated, attempt]);
 
+  /** Re-reads the record in place, keeping what is on screen if it fails. */
   async function refreshCustomer() {
     if (!customerId) return;
-    const data = await fetch(`/api/customers/${customerId}`).then((r) => r.json());
-    setCustomer(data.customer ?? null);
+    await fetchJson(`/api/customers/${customerId}`)
+      .then((data) => setCustomer(data.customer))
+      .catch(() => {});
+  }
+
+  function retry() {
+    setLoadFailed(false);
+    setRelatedState("loading");
+    setAttempt((n) => n + 1);
+  }
+
+  /** The body of a section that has no rows to show yet. */
+  function relatedPlaceholder(what: string) {
+    if (relatedState === "failed") {
+      return (
+        <div className="mt-2">
+          <LoadError what={what} onRetry={retry} />
+        </div>
+      );
+    }
+    if (relatedState === "loading") {
+      return (
+        <div role="status" aria-label={`Loading ${what}`} className="mt-2">
+          <Skeleton className="h-12 w-full" />
+        </div>
+      );
+    }
+    return <p className="mt-2 text-sm text-ink-secondary">No {what} yet.</p>;
   }
 
   /** One list, rendered as icons below md and labelled above — see the lead
@@ -190,36 +228,6 @@ export function CustomerDetailModal({
     }
   }
 
-  async function handleAddProject(e: React.FormEvent) {
-    e.preventDefault();
-    if (!customer) return;
-    setSavingInv(true);
-
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customer: customer._id,
-        type: projForm.type,
-        material: projForm.material || null,
-        amount: Number(projForm.amount),
-        projectDate: projForm.projectDate,
-        notes: projForm.notes || undefined,
-      }),
-    });
-
-    setSavingInv(false);
-
-    if (res.ok) {
-      setProjForm(EMPTY_PROJECT);
-      setShowInvForm(false);
-      await loadRelated(customer._id);
-      await refreshCustomer();
-      onCustomerChanged?.();
-      emitProjectChanged();
-    }
-  }
-
   async function handleDeleteProject(id: string) {
     if (!customer) return;
     const ok = await confirm({
@@ -229,8 +237,12 @@ export function CustomerDetailModal({
     });
     if (!ok) return;
 
-    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
-    if (res.ok) {
+    setProjectError(null);
+    const res = await fetch(`/api/projects/${id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => ({}));
+      setProjectError(data?.error ?? "Could not delete this project.");
+    } else {
       await loadRelated(customer._id);
       await refreshCustomer();
       onCustomerChanged?.();
@@ -316,10 +328,19 @@ export function CustomerDetailModal({
                 transition={{ duration: 0.15 }}
                 className={`${MODAL_PANEL} md:w-[92vw] md:max-w-[680px] md:max-h-[85vh]`}
               >
-                {loading || !customer ? (
-                  <div className="p-6">
+                {!customer ? (
+                  <div className="space-y-3 p-6">
                     <Dialog.Title className="sr-only">Customer details</Dialog.Title>
-                    <p className="text-sm text-ink-secondary">Loading...</p>
+                    {loadFailed ? (
+                      <LoadError what="this customer" onRetry={retry} />
+                    ) : (
+                      <div role="status" aria-label="Loading customer" className="space-y-3">
+                        <Skeleton className="h-6 w-40" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-3/4" />
+                        <Skeleton className="h-24 w-full" />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -367,7 +388,20 @@ export function CustomerDetailModal({
 
                     <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
                       <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-                        <Field label="Phone" value={customer.phone} mono />
+                        <Field
+                          label="Phone"
+                          mono
+                          value={
+                            <span className="flex flex-wrap items-center gap-2">
+                              {customer.phone}
+                              <WhatsAppButton
+                                kind="customers"
+                                record={customer}
+                                onLogged={() => void refreshCustomer()}
+                              />
+                            </span>
+                          }
+                        />
                         <Field label="Email" value={customer.email || "-"} />
                         <Field label="Client Type" value={customer.clientType ?? "-"} />
                         <Field label="Owner" value={(customer.owner as OwnerRef)?.name ?? "-"} />
@@ -380,6 +414,7 @@ export function CustomerDetailModal({
                           label="Source"
                           value={customer.convertedFromLead ? "Converted from lead" : "Direct"}
                         />
+                        <SiteDetails record={customer} />
                       </div>
 
                       {/* Same slot as the Lead detail modal: after the field
@@ -400,7 +435,7 @@ export function CustomerDetailModal({
                           <SectionLabel>Projects</SectionLabel>
                           <button
                             type="button"
-                            onClick={() => setShowInvForm((v) => !v)}
+                            onClick={() => setShowInvForm(true)}
                             className="inline-flex items-center gap-1 rounded-brand px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10"
                           >
                             <Plus size={14} />
@@ -408,76 +443,14 @@ export function CustomerDetailModal({
                           </button>
                         </div>
 
-                        {showInvForm && (
-                          <form
-                            onSubmit={handleAddProject}
-                            className="mt-2 space-y-2 rounded-brand border border-ink/10 bg-sidebar/30 p-3"
-                          >
-                            <div className="grid grid-cols-2 gap-2">
-                              <SelectField
-                                ariaLabel="Project type"
-                                value={projForm.type}
-                                onValueChange={(v) => setProjForm((f) => ({ ...f, type: v }))}
-                                triggerClassName="h-10"
-                                options={PROJECT_TYPES.map((t) => ({ value: t, label: t }))}
-                              />
-                              <SelectField
-                                ariaLabel="Material"
-                                value={projForm.material}
-                                onValueChange={(v) => setProjForm((f) => ({ ...f, material: v }))}
-                                triggerClassName="h-10"
-                                options={[
-                                  { value: "", label: "Material (optional)" },
-                                  ...PROJECT_MATERIALS.map((p) => ({ value: p, label: p })),
-                                ]}
-                              />
-                              <input
-                                required
-                                type="number"
-                                placeholder="Amount (₹)"
-                                value={projForm.amount}
-                                onChange={(e) =>
-                                  setProjForm((f) => ({ ...f, amount: e.target.value }))
-                                }
-                                className={`${inputClass} font-mono`}
-                              />
-                              <input
-                                required
-                                type="date"
-                                value={projForm.projectDate}
-                                onChange={(e) =>
-                                  setProjForm((f) => ({ ...f, projectDate: e.target.value }))
-                                }
-                                className={`${inputClass} font-mono`}
-                              />
-                            </div>
-                            <input
-                              placeholder="Notes (optional)"
-                              value={projForm.notes}
-                              onChange={(e) => setProjForm((f) => ({ ...f, notes: e.target.value }))}
-                              className={inputClass}
-                            />
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setShowInvForm(false)}
-                                className="rounded-brand px-3 py-1.5 text-xs font-medium text-ink-secondary hover:bg-sidebar"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="submit"
-                                disabled={savingInv}
-                                className="rounded-brand gradient-primary px-3 py-1.5 text-xs font-medium text-white shadow-sm"
-                              >
-                                {savingInv ? "Saving..." : "Add Project"}
-                              </button>
-                            </div>
-                          </form>
+                        {projectError && (
+                          <p role="alert" className="mt-2 rounded-brand bg-danger/10 px-3 py-2 text-sm text-danger">
+                            {projectError}
+                          </p>
                         )}
 
                         {projects.length === 0 ? (
-                          <p className="mt-2 text-sm text-ink-secondary">No projects yet.</p>
+                          relatedPlaceholder("projects")
                         ) : (
                           <ul className="mt-2 divide-y divide-ink/5 rounded-brand border border-ink/10">
                             {projects.map((inv) => (
@@ -486,10 +459,14 @@ export function CustomerDetailModal({
                                 className="flex items-center justify-between gap-2 px-3 py-2.5"
                               >
                                 <div className="min-w-0">
-                                  <p className="truncate text-sm text-ink">
+                                  <Link
+                                    href={`/customers/projects/${inv._id}`}
+                                    onClick={() => onOpenChange(false)}
+                                    className="block truncate text-sm font-medium text-primary hover:underline"
+                                  >
                                     {inv.type}
                                     {inv.material ? ` · ${inv.material}` : ""}
-                                  </p>
+                                  </Link>
                                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                                     <ProjectStatusQuickSelect
                                       project={inv}
@@ -500,6 +477,7 @@ export function CustomerDetailModal({
                                           )
                                         )
                                       }
+                                      onError={setProjectError}
                                     />
                                     <span className="font-mono text-xs text-ink-secondary">
                                       {formatDate(inv.projectDate)}
@@ -508,7 +486,7 @@ export function CustomerDetailModal({
                                           replaces nothing and is shown beside
                                           the order date rather than instead. */}
                                       {inv.completedDate
-                                        ? ` · done ${formatDate(inv.completedDate)}`
+                                        ? ` · handover ${formatDate(inv.completedDate)}`
                                         : ""}
                                       {inv.notes ? ` · ${inv.notes}` : ""}
                                     </span>
@@ -585,7 +563,7 @@ export function CustomerDetailModal({
                         )}
 
                         {serviceRequests.length === 0 ? (
-                          <p className="mt-2 text-sm text-ink-secondary">No service requests yet.</p>
+                          relatedPlaceholder("service requests")
                         ) : (
                           <ul className="mt-2 divide-y divide-ink/5 rounded-brand border border-ink/10">
                             {serviceRequests.map((sr) => (
@@ -676,6 +654,24 @@ export function CustomerDetailModal({
           }}
         />
       )}
+
+      <AddProjectModal
+        open={showInvForm}
+        onOpenChange={setShowInvForm}
+        // Only the first project: the agreed price is for one order.
+        customer={
+          customer && {
+            _id: customer._id,
+            name: customer.name,
+            finalDealValue: relatedState === "loaded" && projects.length === 0 ? customer.finalDealValue : null,
+          }
+        }
+        onCreated={() => {
+          // The list itself re-reads on the project-changed event.
+          void refreshCustomer();
+          onCustomerChanged?.();
+        }}
+      />
 
       {/* See LeadDetailModal — portalled from here so it paints above. */}
       <CallLogModal

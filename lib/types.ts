@@ -1,7 +1,12 @@
 import type { PermissionKey } from "@/lib/permissions";
 import type {
+  City,
   ClientType,
   InterestedIn,
+  LostReason,
+  PaymentMode,
+  PaymentStage,
+  Sector,
   Source,
   Stage,
   ActivityType,
@@ -15,6 +20,8 @@ import type {
   SpamReason,
 } from "@/lib/constants";
 import type { DuplicateMatch } from "@/lib/duplicates";
+import type { SpecRow } from "@/lib/projectFields";
+import type { OverallStatus, PaymentSummary, StagePlanRow } from "@/lib/payments";
 
 export type OwnerRef = {
   _id: string;
@@ -33,14 +40,31 @@ export type ActivityEntry = {
   durationMinutes?: number | null;
 };
 
-export type LeadClient = {
+/** Site, referral and value fields a lead and a customer share. */
+export type SiteFields = {
+  address?: string;
+  sector?: Sector;
+  sectorOther?: string;
+  city?: City;
+  cityOther?: string;
+  architect?: string;
+  referredBy?: string;
+  quotationValue?: number | null;
+  finalDealValue?: number | null;
+};
+
+export type LeadClient = SiteFields & {
   _id: string;
   name: string;
-  phone: string;
+  /** Missing only on leads from the old tracking sheet that never had one. */
+  phone?: string;
   email?: string;
   clientType?: ClientType;
   interestedIn: InterestedIn[];
-  source: Source;
+  /** Missing only on leads from the old tracking sheet that never had one. */
+  source?: Source;
+  /** Only on leads from the old tracking sheet: the name it had there. */
+  sheetSalesperson?: string;
   stage: Stage;
   owner: OwnerRef | string;
   estimatedBudget?: number;
@@ -61,6 +85,11 @@ export type LeadClient = {
   duplicateOf?: { kind: "lead" | "customer"; id: string } | null;
   /** duplicateOf resolved for the viewer — only on the single-lead GET. */
   duplicate?: DuplicateMatch | null;
+  lostReason?: LostReason;
+  lostNote?: string;
+  /** null on older leads — show createdAt instead. */
+  enquiryDate?: string | null;
+  lastContactedAt?: string | null;
   lostAt?: string | null;
   wonAt?: string | null;
 };
@@ -83,7 +112,7 @@ export type TeamMember = {
   ownedCustomers?: number;
 };
 
-export type CustomerClient = {
+export type CustomerClient = SiteFields & {
   _id: string;
   name: string;
   phone: string;
@@ -114,13 +143,48 @@ export type ProjectClient = {
   material?: ProjectMaterial | null;
   amount: number;
   status: ProjectStatus;
-  /** Set only while status is "Completed". */
+  scope?: string;
+  specs?: SpecRow[];
+  stagePlan?: StagePlanRow[];
+  /** The handover date. Set only while status is "Completed". */
   completedDate?: string | null;
   projectDate: string;
   notes?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+};
+
+export type PaymentClient = {
+  _id: string;
+  project: string;
+  stage: PaymentStage;
+  amount: number;
+  receivedOn: string;
+  mode: PaymentMode;
+  reference?: string;
+  note?: string;
+  enteredByName: string;
+  cancelledAt?: string | null;
+  cancelledByName?: string;
+  cancelReason?: string;
+  createdAt: string;
+};
+
+/** One project on the Payments page. */
+export type PaymentRow = {
+  _id: string;
+  type: ProjectType;
+  status: ProjectStatus;
+  projectDate: string;
+  customer: CustomerRef | null;
+  contractValue: number;
+  received: number;
+  balance: number;
+  paymentStatus: OverallStatus;
+  overdueAmount: number;
+  hasOverdue: boolean;
+  nextDue: PaymentSummary["nextDue"];
 };
 
 export type ServiceRequestClient = {

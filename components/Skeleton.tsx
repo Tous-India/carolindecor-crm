@@ -3,10 +3,9 @@
 /**
  * Placeholders shaped like the thing that's coming.
  *
- * Only rendered on a genuine cold load — `useCachedResource` holds these back
- * for 250ms, so a fast response goes straight to content and these never
- * paint. When they do paint, they occupy the same footprint as the real
- * table, so nothing jumps when the rows arrive.
+ * Only rendered on a genuine cold load; a revisited page shows its cached
+ * rows. They occupy the same footprint as the real table, so nothing jumps
+ * when the rows arrive.
  */
 
 export function Skeleton({ className = "" }: { className?: string }) {

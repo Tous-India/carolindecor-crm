@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Lead } from "@/models/Lead";
+import type { QueryFilter } from "mongoose";
+import { Lead, type LeadDoc } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
 import { ServiceRequest } from "@/models/ServiceRequest";
@@ -16,6 +17,8 @@ import { excludeConverted } from "@/lib/convertedLeads";
 import { hasPermission } from "@/lib/permissions.server";
 import { loadLeadMetrics } from "@/lib/leadMetrics.server";
 import { NOT_SPAM } from "@/lib/spamFilter";
+import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
+import { projectsWithPayments } from "@/lib/paymentList.server";
 
 const RECENT_ACTIVITY_LIMIT = 10;
 const FOLLOWUPS_LIMIT = 10;
@@ -49,6 +52,7 @@ export async function GET() {
 
   // Unassigned records are, by construction, outside every scoped user's
   // reach — so the count is gated on the permission rather than the filter.
+  const canSeePayments = await hasPermission(user, "payments.view");
   const canSeeUnassigned = await hasPermission(user, "leads.view_all");
 
   /**
@@ -86,6 +90,10 @@ export async function GET() {
     customerActivity,
     unassignedLeads,
     unassignedCustomers,
+    stuckLeads,
+    leadsWithoutFollowUp,
+    overdueFollowUps,
+    overduePayments,
   ] = await Promise.all([
     loadLeadMetrics(leadFilter, { since: monthStart }),
     Customer.countDocuments(custFilter),
@@ -173,6 +181,21 @@ export async function GET() {
     // Spam arrives unassigned too, and is not a lead anyone owes a call.
     Lead.countDocuments({ ...(await excludeConverted({})), ...NOT_SPAM, owner: null }),
     Customer.countDocuments({ owner: null }),
+
+    // The same filters as the Follow-ups tabs these numbers link to.
+    Lead.countDocuments({ ...activeLeadFilter, ...stuckFilter() } as QueryFilter<LeadDoc>),
+    Lead.countDocuments({ ...activeLeadFilter, ...NO_FOLLOW_UP_FILTER } as QueryFilter<LeadDoc>),
+    Lead.countDocuments({ ...activeLeadFilter, nextFollowUpDate: { $ne: null, $lt: today } }),
+    // null, not 0, for someone who may not see payments.
+    canSeePayments
+      ? projectsWithPayments(relatedFilter).then((rows) => {
+          const late = rows.filter((r) => r.summary.hasOverdue);
+          return {
+            count: late.length,
+            amount: late.reduce((sum, r) => sum + Math.round(r.summary.overdueAmount * 100), 0) / 100,
+          };
+        })
+      : null,
   ]);
 
   // Merge the two activity streams, then re-sort/trim across both.
@@ -216,6 +239,7 @@ export async function GET() {
       unassignedLeads: canSeeUnassigned ? unassignedLeads : null,
       unassignedCustomers: canSeeUnassigned ? unassignedCustomers : null,
     },
+    attention: { stuckLeads, leadsWithoutFollowUp, overdueFollowUps, overduePayments },
     // Every stage, always, so the chart axis is stable even at zero. A
     // converted lead is counted under Won, so the bars sum to All Leads.
     leadsByStage: FILTERABLE_STAGES.map((stage) => ({

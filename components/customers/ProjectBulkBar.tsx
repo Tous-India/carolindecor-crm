@@ -61,10 +61,15 @@ export function ProjectBulkBar({
 
     emitProjectChanged();
 
-    const { deleted, skipped } = (await res.json()) as { deleted: number; skipped: number };
+    const { deleted, skipped, withPayments } = (await res.json()) as {
+      deleted: number;
+      skipped: number;
+      withPayments: number;
+    };
     const parts = [`${deleted} deleted`];
     // Skipped means out of scope, which is worth saying rather than hiding.
     if (skipped) parts.push(`${skipped} skipped`);
+    if (withPayments) parts.push(`${withPayments} kept because they have payment records`);
     onDone(parts.join(", "), deleted === 0 ? "danger" : undefined);
   }
 

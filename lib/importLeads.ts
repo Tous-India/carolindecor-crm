@@ -4,8 +4,12 @@ import {
   CLIENT_TYPES,
   INTERESTED_IN_OPTIONS,
   SOURCES,
+  SOURCE_ALIASES,
   STAGES,
 } from "@/lib/constants";
+import { checkStageChange } from "@/lib/leadStage";
+import { parsePastDay, type SiteFieldValues } from "@/lib/recordFields";
+import { readSiteColumns, SITE_HEADERS, SITE_TEMPLATE_EXAMPLE } from "@/lib/siteColumns";
 
 /**
  * Parsing and validation for the lead importer.
@@ -36,9 +40,19 @@ export const IMPORT_HEADERS = [
   "Estimated Budget",
   "Next Follow-up",
   "Hot",
+  ...SITE_HEADERS,
+  "Lost Reason",
+  "Lost Note",
+  "Enquiry Date",
+  "Last Contacted",
 ] as const;
 
-export type ParsedRow = {
+export type ParsedRow = SiteFieldValues & {
+  lostReason?: string;
+  lostNote?: string;
+  /** YYYY-MM-DD */
+  enquiryDate?: string;
+  lastContactedAt?: string;
   /** 1-based row number as the user sees it in their spreadsheet. */
   row: number;
   name: string;
@@ -79,7 +93,8 @@ export function validateRows(raw: Record<string, unknown>[]): {
       });
     }
 
-    const sourceRaw = clean(pick(r, "Source"));
+    const sourceText = clean(pick(r, "Source"));
+    const sourceRaw = SOURCE_ALIASES[sourceText.toLowerCase()] ?? sourceText;
     if (!sourceRaw) return errors.push({ row, message: "Source is required." });
     if (!(SOURCES as readonly string[]).includes(sourceRaw)) {
       return errors.push({
@@ -138,9 +153,45 @@ export function validateRows(raw: Record<string, unknown>[]): {
       nextFollowUpDate = iso;
     }
 
+    const site = readSiteColumns(r);
+    if (!site.ok) return errors.push({ row, message: site.error });
+
+    const days: { enquiryDate?: string; lastContactedAt?: string } = {};
+    for (const [header, key] of [
+      ["Enquiry Date", "enquiryDate"],
+      ["Last Contacted", "lastContactedAt"],
+    ] as const) {
+      const cell = pick(r, header);
+      if (!clean(cell)) continue;
+      const iso = toISO(cell);
+      const day = parsePastDay(iso ?? clean(cell), header);
+      if (!iso || !day.ok) {
+        return errors.push({
+          row,
+          message: `${header} "${clean(cell)}" is not a valid past date — use YYYY-MM-DD or DD/MM/YYYY.`,
+        });
+      }
+      days[key] = iso;
+    }
+
+    // A lead can't arrive as Won or Lost with less than the forms ask for.
+    const lost = {
+      lostReason: clean(pick(r, "Lost Reason")) || undefined,
+      lostNote: clean(pick(r, "Lost Note")) || undefined,
+    };
+    const stageCheck = checkStageChange({
+      previous: null,
+      next: stageRaw || "New",
+      given: { ...lost, finalDealValue: site.value.finalDealValue },
+    });
+    if (!stageCheck.ok) return errors.push({ row, message: stageCheck.error });
+
     const hotRaw = clean(pick(r, "Hot")).toLowerCase();
 
     valid.push({
+      ...site.value,
+      ...days,
+      ...(stageRaw === "Lost" ? lost : {}),
       row,
       name,
       phone,
@@ -172,4 +223,9 @@ export const TEMPLATE_EXAMPLE: Record<string, string> = {
   "Estimated Budget": "350000",
   "Next Follow-up": "2026-09-15",
   Hot: "No",
+  ...SITE_TEMPLATE_EXAMPLE,
+  "Lost Reason": "",
+  "Lost Note": "",
+  "Enquiry Date": "2026-09-01",
+  "Last Contacted": "",
 };

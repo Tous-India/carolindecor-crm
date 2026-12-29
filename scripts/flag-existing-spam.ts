@@ -67,7 +67,10 @@ async function main() {
   }
 
   const { mongoose } = await connectAndAnnounce(
-    `flag existing website spam ${apply ? `(APPLY — ${approvedIds.length} approved id(s))` : "(LIST ONLY — no writes)"}`
+    `flag existing website spam ${apply ? `(APPLY — ${approvedIds.length} approved id(s))` : "(LIST ONLY — no writes)"}`,
+    // Read access when not writing: "write" lets Mongoose build indexes,
+    // which would make a dry run change the database.
+    { access: apply ? "write" : "read" }
   );
 
   const { Lead } = await import("@/models/Lead");

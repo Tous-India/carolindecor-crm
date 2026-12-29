@@ -26,7 +26,10 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
 
   const { mongoose } = await connectAndAnnounce(
-    `backfill wonAt ${dryRun ? "(DRY RUN — no writes)" : "(APPLY)"}`
+    `backfill wonAt ${dryRun ? "(DRY RUN — no writes)" : "(APPLY)"}`,
+    // Read access when not writing: "write" lets Mongoose build indexes,
+    // which would make a dry run change the database.
+    { access: dryRun ? "read" : "write" }
   );
 
   const { Lead } = await import("@/models/Lead");

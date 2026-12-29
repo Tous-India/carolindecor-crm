@@ -1,6 +1,7 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
+import { moneyChangeNotes, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
@@ -68,6 +69,9 @@ export async function PATCH(
     body.clientType = clientType.value;
   }
 
+  const site = parseSiteFields(body, customer);
+  if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+
   // Only when the number changes — see the matching block in the lead route.
   // The lead this customer came from shares its number, so it's excluded.
   const phoneChanged =
@@ -92,6 +96,15 @@ export async function PATCH(
     if (field in body) {
       customer[field] = body[field];
     }
+  }
+
+  const previousMoney = {
+    quotationValue: customer.quotationValue,
+    finalDealValue: customer.finalDealValue,
+  };
+  Object.assign(customer, site.value);
+  for (const text of moneyChangeNotes(previousMoney, customer)) {
+    customer.activityLog.push({ type: "note", text, date: new Date(), by: user.id });
   }
 
   // null, not "null" — see the identical guard in the leads route. An

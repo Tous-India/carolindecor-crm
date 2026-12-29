@@ -22,7 +22,8 @@ export function ExportDialog({
 }: {
   entity: "leads" | "customers";
   viewParams: string;
-  count: number;
+  /** Null until the list has loaded. */
+  count: number | null;
   /**
    * Drive the dialog from outside and drop the built-in trigger. The mobile
    * header opens this from a ⋯ menu, where a second visible button would be
@@ -136,8 +137,10 @@ export function ExportDialog({
                 <span className="text-sm text-ink">
                   Current view
                   <span className="mt-0.5 block text-xs text-ink-secondary">
-                    Applies the filters you have set — {count} {count === 1 ? "record" : "records"}{" "}
-                    on screen.
+                    Applies the filters you have set
+                    {count === null
+                      ? "."
+                      : ` — ${count} ${count === 1 ? "record" : "records"} on screen.`}
                   </span>
                 </span>
               </label>

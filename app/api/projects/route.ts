@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { Project } from "@/models/Project";
 import { Customer } from "@/models/Customer";
@@ -10,6 +11,8 @@ import {
 } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { PROJECT_STATUSES } from "@/lib/constants";
+import { parseProjectFields } from "@/lib/projectFields";
+import { todayInIndia } from "@/lib/payments";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -59,11 +62,20 @@ export async function POST(request: NextRequest) {
 
   await connectDB();
 
-  const body = await request.json();
+  const body = await request.json().catch(() => ({}));
 
-  if (!body.customer || !body.type || !body.amount || !body.projectDate) {
+  // An unrecognised status falls back to the schema default rather than
+  // failing the write: the status is a secondary field on a form whose point
+  // is the order, and rejecting the whole project over it would lose the
+  // amount and the customer along with it.
+  if (!(PROJECT_STATUSES as readonly string[]).includes(body.status)) delete body.status;
+
+  const parsed = parseProjectFields(body);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { completedDate, ...fields } = parsed.value;
+  if (!mongoose.isValidObjectId(body.customer) || !fields.type || !fields.amount || !fields.projectDate) {
     return NextResponse.json(
-      { error: "customer, type, amount, and projectDate are required" },
+      { error: "Customer, type, contract value and order date are required." },
       { status: 400 }
     );
   }
@@ -79,23 +91,10 @@ export async function POST(request: NextRequest) {
   const notMine = await requireRecordOwnership(user, customer.owner, "customers.edit_any");
   if (notMine) return notMine;
 
-  // An unrecognised status falls back to the schema default rather than
-  // failing the write: the status is a secondary field on a form whose point
-  // is the order, and rejecting the whole project over it would lose the
-  // amount and the customer along with it.
-  const status = (PROJECT_STATUSES as readonly string[]).includes(body.status)
-    ? body.status
-    : undefined;
-
   const project = await Project.create({
     customer: customer._id,
-    type: body.type,
-    material: body.material || null,
-    amount: body.amount,
-    ...(status ? { status } : {}),
-    completedDate: status === "Completed" ? new Date() : null,
-    projectDate: body.projectDate,
-    notes: body.notes,
+    ...fields,
+    completedDate: fields.status === "Completed" ? (completedDate ?? todayInIndia()) : null,
     createdBy: user.id,
   });
 

@@ -22,6 +22,8 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { MODAL_PANEL } from "@/lib/modalCard";
 import { DuplicateWarning, FormFooterMessages } from "@/components/DuplicateWarning";
 import type { DuplicateMatch } from "@/lib/duplicates";
+import { EMPTY_SITE_FORM, SiteFieldInputs, siteFormFrom } from "@/components/SiteFields";
+import { LostFields } from "@/components/leads/StageOutcomeDialog";
 
 const EMPTY_FORM = {
   name: "",
@@ -29,25 +31,38 @@ const EMPTY_FORM = {
   email: "",
   clientType: "" as ClientType | "",
   interestedIn: [] as string[],
-  source: SOURCES[0] as string,
+  // Never preselected: a default here was saved as if someone had chosen it.
+  source: "",
   stage: "" as Stage | "",
   estimatedBudget: "",
   nextFollowUpDate: "",
   owner: "",
+  ...EMPTY_SITE_FORM,
+  lostReason: "",
+  lostNote: "",
+  enquiryDate: "",
+  lastContactedAt: "",
 };
 
 function formFromLead(lead: LeadClient) {
   return {
     name: lead.name,
-    phone: lead.phone,
+    phone: lead.phone ?? "",
     email: lead.email ?? "",
     clientType: (lead.clientType ?? "") as ClientType | "",
     interestedIn: lead.interestedIn as string[],
-    source: lead.source as string,
+    source: lead.source ?? "",
     stage: lead.stage as Stage | "",
     estimatedBudget: lead.estimatedBudget?.toString() ?? "",
     nextFollowUpDate: lead.nextFollowUpDate ? lead.nextFollowUpDate.slice(0, 10) : "",
     owner: typeof lead.owner === "string" ? lead.owner : (lead.owner as OwnerRef)?._id ?? "",
+    ...siteFormFrom(lead),
+    // Only while Lost: a reopened lead keeps its old reason on the record, and
+    // losing it again has to ask afresh.
+    lostReason: (lead.stage === "Lost" && lead.lostReason) || "",
+    lostNote: (lead.stage === "Lost" && lead.lostNote) || "",
+    enquiryDate: lead.enquiryDate?.slice(0, 10) ?? "",
+    lastContactedAt: lead.lastContactedAt?.slice(0, 10) ?? "",
   };
 }
 
@@ -139,10 +154,8 @@ export function AddLeadModal({
   function handleOpenChange(next: boolean) {
     if (!next) {
       const baseline = lead ? formFromLead(lead) : EMPTY_FORM;
-      const dirty = Object.entries(form).some(([key, value]) =>
-        Array.isArray(value)
-          ? value.join() !== (baseline as Record<string, unknown>)[key]
-          : value !== (baseline as Record<string, unknown>)[key]
+      const dirty = Object.entries(form).some(
+        ([key, value]) => String(value) !== String((baseline as Record<string, unknown>)[key])
       );
       const message = isEdit
         ? "Discard your changes to this lead?"
@@ -175,11 +188,22 @@ export function AddLeadModal({
   }
 
   async function save(allowDuplicate: boolean) {
+    // The server checks this too; the picker can't use the browser's own
+    // "required", so say it here without a round trip.
+    if (!form.source && !(isEdit && !lead?.source)) {
+      setError("Choose a source.");
+      return;
+    }
     setError(null);
     setSubmitting(true);
 
+    // The Lost fields only travel with a Lost lead; the server ignores them
+    // otherwise, and an Add has no stage at all.
+    const { lostReason, lostNote, lastContactedAt, ...rest } = form;
     const payload = {
-      ...form,
+      ...rest,
+      ...(isEdit ? { lastContactedAt } : {}),
+      ...(isEdit && form.stage === "Lost" ? { lostReason, lostNote } : {}),
       estimatedBudget: form.estimatedBudget
         ? Number(form.estimatedBudget)
         : undefined,
@@ -319,7 +343,9 @@ export function AddLeadModal({
                               ariaLabel="Source"
                               value={form.source}
                               onValueChange={(v) => setForm((f) => ({ ...f, source: v }))}
-                              options={toOptions(SOURCES)}
+                              placeholder="Select"
+                              // Only an old lead that never had one may stay blank.
+                              options={toOptions(SOURCES, isEdit && !lead?.source ? "Not recorded" : undefined)}
                               triggerClassName="h-10"
                             />
                           </div>
@@ -356,6 +382,14 @@ export function AddLeadModal({
                             </div>
                           </div>
                         )}
+                        {isEdit && form.stage === "Lost" && (
+                          <LostFields
+                            reason={form.lostReason}
+                            note={form.lostNote}
+                            required={lead!.stage !== "Lost" || !!lead!.lostReason}
+                            onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+                          />
+                        )}
                         <div>
                           <label className={labelClass}>Estimated Budget (₹)</label>
                           <input
@@ -378,6 +412,43 @@ export function AddLeadModal({
                             className={`${inputClass} font-mono`}
                           />
                         </div>
+                        <div>
+                          <label htmlFor="lead-enquiry-date" className={labelClass}>
+                            Enquiry Date
+                          </label>
+                          <input
+                            id="lead-enquiry-date"
+                            type="date"
+                            value={form.enquiryDate}
+                            onChange={(e) => setForm((f) => ({ ...f, enquiryDate: e.target.value }))}
+                            className={`${inputClass} font-mono`}
+                          />
+                          <p className="mt-1 text-xs text-ink-secondary">
+                            Blank uses the day the lead was added.
+                          </p>
+                        </div>
+                        {isEdit && (
+                          <div>
+                            <label htmlFor="lead-last-contacted" className={labelClass}>
+                              Last Contacted
+                            </label>
+                            <input
+                              id="lead-last-contacted"
+                              type="date"
+                              value={form.lastContactedAt}
+                              onChange={(e) =>
+                                setForm((f) => ({ ...f, lastContactedAt: e.target.value }))
+                              }
+                              className={`${inputClass} font-mono`}
+                            />
+                          </div>
+                        )}
+                        <SiteFieldInputs
+                          idPrefix="lead"
+                          form={form}
+                          onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
+                          dealValueRequired={isEdit && form.stage === "Won" && lead!.stage !== "Won"}
+                        />
                         {isAdmin && (
                           <div>
                             <label className={labelClass}>Owner</label>

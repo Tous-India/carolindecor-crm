@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Manrope, Fraunces, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
-import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
 
 // Manrope for UI text and Fraunces for headings — the same pairing the public
 // site loads, so the CRM reads as the same brand rather than a lookalike.
@@ -40,7 +39,7 @@ export default function RootLayout({
         className="flex min-h-full flex-col overflow-x-hidden bg-background text-ink"
         suppressHydrationWarning
       >
-        <AuthSessionProvider>{children}</AuthSessionProvider>
+        {children}
       </body>
     </html>
   );

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
+import { hasPhone, parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
 
-  if (!body.name || !body.phone) {
+  if (!body.name || !hasPhone(body.phone)) {
     return NextResponse.json({ error: "name and phone are required" }, { status: 400 });
   }
 
@@ -69,6 +70,14 @@ export async function POST(request: NextRequest) {
   if (!clientType.ok) {
     return NextResponse.json({ error: clientType.error }, { status: 400 });
   }
+
+  const source = parseLeadSource(body.source);
+  if (!source.ok) return NextResponse.json({ error: source.error }, { status: 400 });
+
+  const site = parseSiteFields(body);
+  if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+  const enquiryDate = parsePastDay(body.enquiryDate, "Enquiry date");
+  if (!enquiryDate.ok) return NextResponse.json({ error: enquiryDate.error }, { status: 400 });
 
   // A known number is a warning, not a refusal. The form shows the matches
   // and resends with allowDuplicate once the user has seen them — so the
@@ -96,8 +105,10 @@ export async function POST(request: NextRequest) {
     email: body.email,
     clientType: clientType.value,
     interestedIn: body.interestedIn ?? [],
-    source: body.source,
+    ...site.value,
+    source: source.value,
     stage: "New",
+    enquiryDate: enquiryDate.value,
     owner,
     estimatedBudget: body.estimatedBudget,
     nextFollowUpDate: body.nextFollowUpDate,

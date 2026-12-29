@@ -9,6 +9,9 @@ import { clearResourceCache } from "@/lib/useCachedResource";
 import {
   Users,
   Clock,
+  IndianRupee,
+  CircleCheckBig,
+  SquareKanban,
   UserPlus,
   UserCheck,
   TrendingUp,
@@ -25,6 +28,7 @@ import { ROLE_LABELS } from "@/lib/constants";
 
 const LEAD_TABS = [
   { href: "/leads", label: "All Leads", icon: Users },
+  { href: "/leads/board", label: "Board", icon: SquareKanban },
   { href: "/leads/followups", label: "Follow-ups", icon: Clock },
 ];
 
@@ -34,7 +38,11 @@ const REPORTS_TAB = { href: "/leads/reports", label: "Reports", icon: BarChart3 
 const CUSTOMER_TABS = [
   { href: "/customers", label: "All Customers", icon: UserCheck },
   { href: "/customers/projects", label: "Projects", icon: TrendingUp },
+  { href: "/customers/completed", label: "Completed", icon: CircleCheckBig },
 ];
+
+/** Shown only to holders of payments.view — mirrors the page's layout guard. */
+const PAYMENTS_TAB = { href: "/customers/payments", label: "Payments", icon: IndianRupee };
 
 function NavPill({
   href,
@@ -106,6 +114,7 @@ export function SidebarContent({
   // Mirrors the /team layout guard.
   const canSeeTeam = canAny(["team.invite", "team.edit_role", "team.remove", "team.reassign"]);
   const leadTabs = canAny(["reports.view"]) ? [...LEAD_TABS, REPORTS_TAB] : LEAD_TABS;
+  const customerTabs = canAny(["payments.view"]) ? [...CUSTOMER_TABS, PAYMENTS_TAB] : CUSTOMER_TABS;
   const initial = session?.user?.name?.trim()?.[0]?.toUpperCase() ?? "?";
   const [signingOut, setSigningOut] = useState(false);
 
@@ -185,7 +194,7 @@ export function SidebarContent({
             Customers
           </p>
           <div className="space-y-0.5">
-            {CUSTOMER_TABS.map((tab) => (
+            {customerTabs.map((tab) => (
               <NavPill
                 key={tab.href}
                 href={tab.href}

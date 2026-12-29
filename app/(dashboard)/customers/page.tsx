@@ -21,12 +21,16 @@ import { ExportDialog } from "@/components/ExportDialog";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
 import { ImportDialog } from "@/components/leads/ImportDialog";
 import {
+  CITIES,
   CLIENT_TYPES,
   INTERESTED_IN_OPTIONS,
+  SECTORS,
   UNASSIGNED_LABEL,
   UNASSIGNED_OWNER,
 } from "@/lib/constants";
 import { useCachedResource } from "@/lib/useCachedResource";
+import { fetchJson } from "@/lib/fetchJson";
+import { LoadError } from "@/components/LoadError";
 import { onProjectChanged } from "@/lib/projectEvents";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
@@ -46,7 +50,13 @@ export default function AllCustomersPage() {
 
   const confirm = useConfirm();
   const [members, setMembers] = useState<TeamMember[]>([]);
-  const [filters, setFilters] = useState({ clientType: "", interestedIn: "", owner: "" });
+  const [filters, setFilters] = useState({
+    clientType: "",
+    interestedIn: "",
+    city: "",
+    sector: "",
+    owner: "",
+  });
   // "all" by default: unlike Projects, which is a period report, this is
   // the customer list — opening it on a window would hide records the user
   // has no reason to think are filtered out.
@@ -63,6 +73,8 @@ export default function AllCustomersPage() {
   const [draft, setDraft] = useState({
     clientType: "",
     interestedIn: "",
+    city: "",
+    sector: "",
     owner: "",
     range: "all" as RangeKey,
     customFrom: "",
@@ -106,6 +118,8 @@ export default function AllCustomersPage() {
     data: customers,
     isRefreshing,
     showSkeleton,
+    loadFailed,
+    hasLoaded,
     // A customer's totalProjectValue is summed from its projects, so a
     // project edited elsewhere ages this list too — see the listener below.
     refresh: loadCustomers,
@@ -113,9 +127,7 @@ export default function AllCustomersPage() {
   } = useCachedResource<CustomerClient[]>(
     `customers:${filterQuery}`,
     (signal) =>
-      fetch(`/api/customers?${filterQuery}`, { signal })
-        .then((res) => res.json())
-        .then((data) => data.customers ?? []),
+      fetchJson(`/api/customers?${filterQuery}`, signal).then((data) => data.customers ?? []),
     EMPTY_CUSTOMERS
   );
 
@@ -151,7 +163,13 @@ export default function AllCustomersPage() {
   }
 
   function applyDraft() {
-    setFilters({ clientType: draft.clientType, interestedIn: draft.interestedIn, owner: draft.owner });
+    setFilters({
+      clientType: draft.clientType,
+      interestedIn: draft.interestedIn,
+      city: draft.city,
+      sector: draft.sector,
+      owner: draft.owner,
+    });
     setRange(draft.range);
     setCustomFrom(draft.customFrom);
     setCustomTo(draft.customTo);
@@ -225,7 +243,7 @@ export default function AllCustomersPage() {
           <ExportDialog
             entity="customers"
             viewParams={filterQuery}
-            count={sortedCustomers.length}
+            count={hasLoaded ? sortedCustomers.length : null}
           />
           {canCreate && (
             <ImportDialog
@@ -267,7 +285,7 @@ export default function AllCustomersPage() {
       <ExportDialog
         entity="customers"
         viewParams={filterQuery}
-        count={sortedCustomers.length}
+        count={hasLoaded ? sortedCustomers.length : null}
         open={exportOpen}
         onOpenChange={setExportOpen}
       />
@@ -297,6 +315,24 @@ export default function AllCustomersPage() {
             value={filters.interestedIn}
             onValueChange={(v) => updateFilter("interestedIn", v)}
             options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by city"
+            value={filters.city}
+            onValueChange={(v) => updateFilter("city", v)}
+            options={toOptions(CITIES, "All cities")}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by sector or society"
+            value={filters.sector}
+            onValueChange={(v) => updateFilter("sector", v)}
+            options={toOptions(SECTORS, "All sectors / societies")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -342,7 +378,7 @@ export default function AllCustomersPage() {
 
       {/* How many records the current window covers — without it, a filtered
           list is indistinguishable from a short one. */}
-      {!showSkeleton && (
+      {hasLoaded && (
         <p className="text-sm text-ink-secondary">
           {sortedCustomers.length} customer{sortedCustomers.length === 1 ? "" : "s"}
           {range === "custom" ? " in the selected range" : ` · ${RANGE_LABELS[range]}`}
@@ -351,6 +387,8 @@ export default function AllCustomersPage() {
 
       {showSkeleton ? (
         <TableSkeleton rows={6} columns={6} />
+      ) : loadFailed ? (
+        <LoadError what="customers" onRetry={loadCustomers} />
       ) : sortedCustomers.length === 0 ? (
         <EmptyState
           title={
@@ -486,6 +524,30 @@ export default function AllCustomersPage() {
                         />
                       </div>
                     </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">City</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="City"
+                          value={draft.city}
+                          onValueChange={(v) => setDraft((f) => ({ ...f, city: v }))}
+                          options={toOptions(CITIES, "All cities")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Sector / Society</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Sector / Society"
+                          value={draft.sector}
+                          onValueChange={(v) => setDraft((f) => ({ ...f, sector: v }))}
+                          options={toOptions(SECTORS, "All sectors / societies")}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
                     {canViewAll && (
                       <div>
                         <label className="block text-sm font-medium text-ink">Owner</label>
@@ -513,6 +575,8 @@ export default function AllCustomersPage() {
                         setDraft({
                           clientType: "",
                           interestedIn: "",
+                          city: "",
+                          sector: "",
                           owner: "",
                           range: "all",
                           customFrom: "",

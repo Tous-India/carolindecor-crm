@@ -15,6 +15,7 @@ import {
 import type { OwnerRef } from "@/lib/types";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { buildCustomerListFilter } from "@/lib/listFilters";
+import { siteExportColumns } from "@/lib/siteColumns";
 
 type Row = CustomerDoc & {
   _id: import("mongoose").Types.ObjectId;
@@ -37,6 +38,7 @@ const COLUMNS: Column<Row>[] = [
   { header: "Owner", type: "text", value: (c) => (c.owner as OwnerRef)?.name ?? UNASSIGNED_LABEL },
   { header: "Total Project Value", type: "number", value: (c) => c.totalProjectValue ?? 0 },
   { header: "Created", type: "date", value: (c) => toISODate(c.createdAt) },
+  ...siteExportColumns<Row>(),
 ];
 
 export async function GET(request: NextRequest) {

@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { MAX_IMPORT_ROWS, type ParsedCustomerRow } from "@/lib/importCustomers";
 import type { ClientType } from "@/lib/constants";
+import { parseSiteFields } from "@/lib/recordFields";
 
 /**
  * Creates the confirmed rows. One request for the whole batch.
@@ -49,7 +50,11 @@ export async function POST(request: NextRequest) {
   for (const r of rows) {
     try {
       const owner = (r.ownerEmail && ownerByEmail.get(r.ownerEmail.toLowerCase())) || user!.id;
+      // Checked again: these rows come back from the browser.
+      const site = parseSiteFields(r);
+      if (!site.ok) throw new Error(site.error);
       await Customer.create({
+        ...site.value,
         name: r.name,
         phone: r.phone,
         email: r.email,

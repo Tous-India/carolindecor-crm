@@ -15,16 +15,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *   - If a key has been loaded before, its data renders immediately and the
  *     refetch happens underneath. `isRefreshing` is for a subtle inline hint;
  *     it must never gate the content.
- *   - If it hasn't, `showSkeleton` stays false for SPINNER_DELAY_MS. A
- *     response that beats the delay never paints a loading state at all, so
- *     fast navigations look instant instead of flashing.
+ *   - If it hasn't, `showSkeleton` is true from the very first render,
+ *     including the server's. It used to wait 250ms, which put the fallback
+ *     ("All (0)", "No leads yet") into the server HTML, where it stayed until
+ *     the scripts had loaded.
+ *
+ * A first load that fails sets `loadFailed` instead: pages show an error with
+ * Retry, never the fallback as if it were an answer. Fetchers must therefore
+ * throw on an error status — see lib/fetchJson.ts.
  *
  * Deliberately not a data-fetching library: this is ~90 lines against one
  * fetch-per-page pattern, and adding React Query would mean rewriting every
  * page's mutation path too.
  */
-
-const SPINNER_DELAY_MS = 250;
 
 const cache = new Map<string, unknown>();
 
@@ -62,7 +65,10 @@ export function useCachedResource<T>(
 
   const [data, setData] = useState<T>(() => read(key));
   const [isRefreshing, setIsRefreshing] = useState(true);
-  const [showSkeleton, setShowSkeleton] = useState(false);
+  // State rather than a live cache.has(key): invalidating the cache must not
+  // turn rows already on screen back into a skeleton.
+  const [hasLoaded, setHasLoaded] = useState(() => cache.has(key));
+  const [failed, setFailed] = useState(false);
   const [renderedKey, setRenderedKey] = useState(key);
 
   // Adjusting state during render is React's documented answer to "an input
@@ -73,7 +79,8 @@ export function useCachedResource<T>(
     setRenderedKey(key);
     setData(read(key));
     setIsRefreshing(true);
-    setShowSkeleton(false);
+    setHasLoaded(cache.has(key));
+    setFailed(false);
   }
 
   // Kept in a ref so an inline arrow fetcher doesn't retrigger the effect on
@@ -87,48 +94,42 @@ export function useCachedResource<T>(
   // Guards against a slow response for an old key landing after a newer one.
   const requestId = useRef(0);
 
-  const load = useCallback((loadKey: string, { background }: { background: boolean }) => {
+  const load = useCallback((loadKey: string) => {
     const id = ++requestId.current;
     const controller = new AbortController();
 
     // No synchronous setState here: `isRefreshing` is already true on mount
     // and on a key change, and refresh() raises it from its own handler.
-    let delayTimer: ReturnType<typeof setTimeout> | undefined;
-    if (!background) {
-      delayTimer = setTimeout(() => {
-        if (requestId.current === id) setShowSkeleton(true);
-      }, SPINNER_DELAY_MS);
-    }
-
     fetcherRef
       .current(controller.signal)
       .then((result) => {
         if (requestId.current !== id) return;
         cache.set(loadKey, result);
         setData(result);
+        setHasLoaded(true);
+        setFailed(false);
       })
       .catch(() => {
-        // A failed refresh keeps whatever is already on screen rather than
-        // replacing real rows with an empty state.
+        // A failed refresh keeps whatever is already on screen: this only
+        // surfaces, as `loadFailed`, when nothing has loaded yet.
+        if (requestId.current === id) setFailed(true);
       })
       .finally(() => {
-        if (delayTimer) clearTimeout(delayTimer);
         if (requestId.current !== id) return;
         setIsRefreshing(false);
-        setShowSkeleton(false);
       });
 
     return () => {
-      if (delayTimer) clearTimeout(delayTimer);
       controller.abort();
     };
   }, []);
 
-  useEffect(() => load(key, { background: cache.has(key) }), [key, load]);
+  useEffect(() => load(key), [key, load]);
 
   const refresh = useCallback(() => {
     setIsRefreshing(true);
-    return load(key, { background: true });
+    setFailed(false);
+    return load(key);
   }, [key, load]);
 
   /** Replaces the visible data and the cache — for optimistic updates. */
@@ -136,7 +137,8 @@ export function useCachedResource<T>(
     (next: T | ((current: T) => T)) => {
       setData((current) => {
         const value = typeof next === "function" ? (next as (c: T) => T)(current) : next;
-        cache.set(key, value);
+        // Only on top of a real load; an edit to the fallback isn't an answer.
+        if (cache.has(key)) cache.set(key, value);
         return value;
       });
     },
@@ -147,10 +149,12 @@ export function useCachedResource<T>(
     data,
     /** True while any fetch is in flight, including background ones. */
     isRefreshing,
-    /** True only when there is nothing to show and the wait has been felt. */
-    showSkeleton,
-    /** True once this key has real data, cached or fresh. */
-    hasLoaded: cache.has(key),
+    /** True until this key's first load has succeeded or failed. */
+    showSkeleton: !hasLoaded && !failed,
+    /** The first load failed, so there is nothing true to show. */
+    loadFailed: !hasLoaded && failed,
+    /** True once this key has real data. Counts must wait for it. */
+    hasLoaded,
     refresh,
     mutate,
   };

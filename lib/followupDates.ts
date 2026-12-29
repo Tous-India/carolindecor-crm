@@ -57,6 +57,10 @@ export const FOLLOW_UP_WINDOWS = [
   "next7",
   "hot",
   "overdue",
+  // Not date ranges either: open leads with no date, and open leads nobody
+  // has touched. Their rules live in lib/attention.
+  "nodate",
+  "stuck",
 ] as const;
 export type FollowUpWindow = (typeof FOLLOW_UP_WINDOWS)[number];
 
@@ -66,6 +70,8 @@ export const FOLLOW_UP_WINDOW_LABELS: Record<FollowUpWindow, string> = {
   tomorrow: "Tomorrow",
   next7: "Next 7 days",
   hot: "Hot",
+  nodate: "No date",
+  stuck: "Stuck",
 };
 
 /**
@@ -77,7 +83,7 @@ export const FOLLOW_UP_WINDOW_LABELS: Record<FollowUpWindow, string> = {
  * plus today) which was the default; it was removed, so nothing here
  * combines two date windows any more.
  */
-export function followUpRange(window: FollowUpWindow): { gte?: Date; lt?: Date } {
+export function followUpRange(window: Exclude<FollowUpWindow, "nodate" | "stuck">): { gte?: Date; lt?: Date } {
   const today = startOfToday();
   switch (window) {
     case "today":

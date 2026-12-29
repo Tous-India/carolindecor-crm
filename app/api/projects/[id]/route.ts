@@ -1,38 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Project } from "@/models/Project";
-import { Customer } from "@/models/Customer";
-import {
-  getSessionUser,
-  customerScopeFilter,
-  requireRecordOwnership,
-  type SessionUser,
-} from "@/lib/session";
-import { requirePermission } from "@/lib/permissions.server";
-import { recordDeletions } from "@/lib/audit";
+import { Payment } from "@/models/Payment";
+import { getSessionUser, requireRecordOwnership } from "@/lib/session";
+import { hasPermission, requirePermission } from "@/lib/permissions.server";
+import { recordDeletions, recordProjectEvent } from "@/lib/audit";
+import { findScopedProject, projectLabel, withLockedProject } from "@/lib/projectAccess";
+import { parseProjectFields } from "@/lib/projectFields";
+import { describePlan, todayInIndia } from "@/lib/payments";
+import { formatCurrency } from "@/lib/format";
+import { formatDateUTC } from "@/lib/formatDate";
 
-/**
- * Projects inherit both scope and ownership from their Customer, so the
- * parent customer is returned alongside — mutations need its owner to apply
- * the customers.edit_any check.
- */
-async function findScopedProject(id: string, user: SessionUser) {
-  const project = await Project.findById(id);
-  if (!project) return null;
+type Params = { params: Promise<{ id: string }> };
 
-  const customer = await Customer.findOne(
-    { _id: project.customer, ...(await customerScopeFilter(user)) },
-    "_id owner name"
-  );
-  if (!customer) return null;
+export async function GET(_request: NextRequest, { params }: Params) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  return { project, customer };
+  const { id } = await params;
+  await connectDB();
+  const found = await findScopedProject(id, user);
+  if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const c = found.customer;
+  return NextResponse.json({
+    project: {
+      ...found.project.toObject(),
+      customer: {
+        _id: c._id,
+        name: c.name,
+        phone: c.phone,
+        address: c.address,
+        sector: c.sector,
+        sectorOther: c.sectorOther,
+        city: c.city,
+        cityOther: c.cityOther,
+        owner: c.owner,
+      },
+    },
+  });
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(request: NextRequest, { params }: Params) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const denied = await requirePermission(user, "projects.manage");
@@ -43,32 +52,88 @@ export async function PATCH(
 
   const found = await findScopedProject(id, user);
   if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const { project, customer } = found;
+  const { customer } = found;
 
-  const notMine = await requireRecordOwnership(user, customer.owner, "customers.edit_any");
+  const notMine = await requireRecordOwnership(user, found.ownerId, "customers.edit_any");
   if (notMine) return notMine;
 
-  const body = await request.json();
+  const body = await request.json().catch(() => ({}));
+  const parsed = parseProjectFields(body);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { completedDate, ...fields } = parsed.value;
+  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+  const mayManagePayments = await hasPermission(user, "payments.manage");
 
-  const allowedFields = ["type", "material", "amount", "status", "projectDate", "notes"] as const;
-  for (const field of allowedFields) {
-    if (field in body) {
-      // @ts-expect-error dynamic field assignment across a known-safe allowlist
-      project[field] = body[field];
+  const result = await withLockedProject(id, async (project, session) => {
+    // Compared, not merely present: the edit form sends every field back.
+    const amountChanged = fields.amount !== undefined && fields.amount !== project.amount;
+    const before = { amount: project.amount, plan: describePlan(project.stagePlan) };
+    const planChanged = !!fields.stagePlan && describePlan(fields.stagePlan) !== before.plan;
+
+    if (amountChanged || planChanged) {
+      const paid = await Payment.exists({ project: project._id }).session(session);
+      if (paid && !mayManagePayments) {
+        return {
+          status: 403,
+          error:
+            "This project already has payments. Only someone who can record payments may change its contract value or payment schedule.",
+        };
+      }
+      if (paid && !reason) {
+        return {
+          status: 400,
+          code: "REASON_REQUIRED",
+          error: "This project already has payments. Give a reason for the change.",
+        };
+      }
+      const changes = [
+        amountChanged &&
+          `Contract value changed from ${formatCurrency(before.amount)} to ${formatCurrency(fields.amount!)}`,
+        planChanged && `Payment schedule changed from ${before.plan} to ${describePlan(fields.stagePlan)}`,
+      ].filter(Boolean);
+      await recordProjectEvent(
+        {
+          action: "contract_changed",
+          actor: user,
+          project: project._id,
+          label: projectLabel(project, customer),
+          detail: `${changes.join(". ")}.${reason ? ` Reason: ${reason}` : ""}`,
+        },
+        session
+      );
     }
-  }
 
-  // completedDate is derived, never accepted from the client — it is not in
-  // the allowlist above. Stamped on the way into "Completed" and cleared on
-  // the way out, so a project reopened after a snag doesn't keep claiming a
-  // completion date that is no longer true. Mirrors Lead.lostAt.
-  if (project.status === "Completed" && !project.completedDate) {
-    project.completedDate = new Date();
-  } else if (project.status !== "Completed" && project.completedDate) {
-    project.completedDate = null;
-  }
+    project.set(fields);
 
-  await project.save();
+    // The handover date means something only on a completed project: stamped
+    // with today unless one is given, and cleared on the way out so a project
+    // reopened after a snag doesn't keep claiming it. A typed date would be
+    // lost that way, so the old one goes on record.
+    if (project.status === "Completed") {
+      if (completedDate) project.completedDate = completedDate;
+      else if (!project.completedDate) project.completedDate = todayInIndia();
+    } else if (project.completedDate) {
+      await recordProjectEvent(
+        {
+          action: "handover_date_cleared",
+          actor: user,
+          project: project._id,
+          label: projectLabel(project, customer),
+          detail: `Moved back to ${project.status}. Handover date was ${formatDateUTC(project.completedDate)}.`,
+        },
+        session
+      );
+      project.completedDate = null;
+    }
+
+    await project.save({ session });
+    return { status: 200, saved: true };
+  });
+
+  if (!result) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!("saved" in result)) {
+    return NextResponse.json({ error: result.error, code: result.code }, { status: result.status });
+  }
 
   // Populated to match exactly what GET /api/projects returns.
   //
@@ -77,19 +142,18 @@ export async function PATCH(
   // change replaced the populated customer with an id, and the Customer and
   // Owner cells both fell back to "-". Any endpoint whose result is merged
   // into a list has to return that list's shape.
-  await project.populate({
-    path: "customer",
-    select: "name owner",
-    populate: { path: "owner", select: "name email" },
-  });
+  const project = await Project.findById(id)
+    .populate({
+      path: "customer",
+      select: "name owner",
+      populate: { path: "owner", select: "name email" },
+    })
+    .lean();
 
   return NextResponse.json({ project });
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(_request: NextRequest, { params }: Params) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const denied = await requirePermission(user, "projects.manage");
@@ -101,22 +165,32 @@ export async function DELETE(
   const found = await findScopedProject(id, user);
   if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const notMine = await requireRecordOwnership(user, found.customer.owner, "customers.edit_any");
+  const notMine = await requireRecordOwnership(user, found.ownerId, "customers.edit_any");
   if (notMine) return notMine;
 
-  const p = found.project;
-  await recordDeletions({
-    kind: "project",
-    actor: { id: user.id, email: user.email },
-    records: [
+  const deleted = await withLockedProject(id, async (project, session) => {
+    // Cancelled payments count too: their history hangs off this project.
+    if (await Payment.exists({ project: project._id }).session(session)) return "has-payments";
+    await recordDeletions(
       {
-        id: p._id,
-        label: `${p.type} for ${found.customer.name ?? "customer"}`,
-        detail: `Amount: ${p.amount}`,
+        kind: "project",
+        actor: { id: user.id, email: user.email },
+        records: [
+          { id: project._id, label: projectLabel(project, found.customer), detail: `Amount: ${project.amount}` },
+        ],
       },
-    ],
+      session
+    );
+    await project.deleteOne({ session });
+    return "deleted";
   });
-  await found.project.deleteOne();
 
+  if (deleted === null) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (deleted === "has-payments") {
+    return NextResponse.json(
+      { error: "This project has payment records, so it can't be deleted." },
+      { status: 409 }
+    );
+  }
   return NextResponse.json({ ok: true });
 }

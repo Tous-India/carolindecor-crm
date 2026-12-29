@@ -26,7 +26,10 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
 
   const { mongoose } = await connectAndAnnounce(
-    `backfill phoneNormalized ${dryRun ? "(DRY RUN — no writes)" : "(APPLY)"}`
+    `backfill phoneNormalized ${dryRun ? "(DRY RUN — no writes)" : "(APPLY)"}`,
+    // Read access when not writing: "write" lets Mongoose build indexes,
+    // which would make a dry run change the database.
+    { access: dryRun ? "read" : "write" }
   );
 
   const { Lead } = await import("@/models/Lead");
@@ -47,6 +50,11 @@ async function main() {
     let empty = 0;
     let notMobile = 0;
     for (const d of docs) {
+      // A lead from the tracking sheet with no mobile: both stay unset.
+      if (!d.phone) {
+        empty += 1;
+        continue;
+      }
       const value = normalisePhone(d.phone);
       if (!value) empty += 1;
       else if (!isValidIndianMobile(value)) notMobile += 1;
@@ -73,7 +81,7 @@ async function main() {
     console.log(`  written: ${res.modifiedCount}/${updates.length}`);
 
     // Verify from the database.
-    const remaining = await model.collection.countDocuments({ phoneNormalized: { $exists: false } });
+    const remaining = await model.collection.countDocuments({ phone: { $nin: [null, ""] }, phoneNormalized: { $exists: false } });
     console.log(`  still missing the field: ${remaining}`);
     if (remaining > 0) failed = true;
   }

@@ -5,6 +5,7 @@ import { Lead, type LeadDoc } from "@/models/Lead";
 import { getSessionUser, leadScopeFilter } from "@/lib/session";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { buildLeadListFilter } from "@/lib/listFilters";
+import { siteExportColumns } from "@/lib/siteColumns";
 import {
   buildCsv,
   buildXlsx,
@@ -46,6 +47,13 @@ const COLUMNS: Column<Row>[] = [
   { header: "Next Follow-up", type: "date", value: (l) => toISODate(l.nextFollowUpDate) },
   { header: "Hot", type: "text", value: (l) => (l.isHot ? "Yes" : "No") },
   { header: "Created", type: "date", value: (l) => toISODate(l.createdAt) },
+  ...siteExportColumns<Row>(),
+  // Only while Lost: a reopened lead keeps its old reason on the record, and
+  // printing it beside "Negotiation" would read as a contradiction.
+  { header: "Lost Reason", type: "text", value: (l) => (l.stage === "Lost" ? l.lostReason : null) },
+  { header: "Lost Note", type: "text", value: (l) => (l.stage === "Lost" ? l.lostNote : null) },
+  { header: "Enquiry Date", type: "date", value: (l) => toISODate(l.enquiryDate) },
+  { header: "Last Contacted", type: "date", value: (l) => toISODate(l.lastContactedAt) },
   // Not read by the importer; it ignores columns it doesn't know.
   { header: "Spam", type: "text", value: (l) => (l.isSpam ? "Yes" : "No") },
 ];

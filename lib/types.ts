@@ -56,7 +56,8 @@ export type SiteFields = {
 export type LeadClient = SiteFields & {
   _id: string;
   name: string;
-  phone: string;
+  /** Missing only on leads from the old tracking sheet that never had one. */
+  phone?: string;
   email?: string;
   clientType?: ClientType;
   interestedIn: InterestedIn[];

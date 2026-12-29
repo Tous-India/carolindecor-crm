@@ -149,7 +149,8 @@ export type LeadToCreate = SiteFieldValues & {
   sheetSerial?: number;
   sheetSalesperson?: string;
   name: string;
-  phone: string;
+  /** Unset when the sheet has none. */
+  phone?: string;
   stage: string;
   source?: string;
   interestedIn: InterestedIn[];
@@ -187,6 +188,13 @@ export type PlannedLead = {
  */
 export const sheetKeyOf = (phone: string, day: string) => `${phone}:${day}`;
 
+/**
+ * The same for a row with no mobile: name and day. Rows that agree on both
+ * are still separate leads, so the second and later ones are numbered.
+ */
+export const noMobileKeyOf = (name: string, day: string, nth = 1) =>
+  `noMobile:${name.trim().toLowerCase().replace(/\s+/g, " ")}:${day}${nth > 1 ? `#${nth}` : ""}`;
+
 /** The list's own spelling of a value, ignoring case. Never the nearest one. */
 function fromList<T extends string>(raw: string, options: readonly T[]): T | undefined {
   return options.find((o) => same(o, raw));
@@ -201,6 +209,7 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
     if (phone) rowsByPhone.set(phone, [...(rowsByPhone.get(phone) ?? []), row]);
   }
 
+  const noMobileSeen = new Map<string, number>();
   return rows.map(({ row, cells }) => {
     const text = (c: LeadColumn) => clean(cells[c]);
     const problems: string[] = [];
@@ -210,7 +219,7 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
     const name = text("Client") || NAME_NOT_RECORDED;
     if (!text("Client")) remarks.push(`No client name: set to "${NAME_NOT_RECORDED}"`);
     const phone = normalisePhone(text("Mobile"));
-    if (!text("Mobile")) waitingFor.push("Mobile missing");
+    if (!text("Mobile")) remarks.push("No mobile: left empty");
     else if (!isValidIndianMobile(phone)) problems.push("Not a valid Indian mobile number");
 
     const pick = <T extends string>(column: LeadColumn, options: readonly T[], aliases: Record<string, T> = {}) => {
@@ -242,6 +251,8 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
     if (stage === "Won") {
       waitingFor.push("Payments to be confirmed");
       if (!source) waitingFor.push("Enquiry source");
+      // A won lead becomes a customer, and a customer needs one.
+      if (!text("Mobile")) waitingFor.push("Mobile missing");
     } else if (!text("Enquiry Source")) remarks.push("No enquiry source: left empty");
     const sector = pick("Sector / Society", SECTORS);
     const city = pick("City", CITIES);
@@ -295,9 +306,20 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
     const others = phone ? rowsByPhone.get(phone)!.filter((r) => r !== row) : [];
     if (others.length) problems.push(`Same mobile as sheet row ${others.join(", ")}`);
 
-    const sheetKey = phone && enquiryDate ? sheetKeyOf(phone, enquiryDate) : "";
+    let sheetKey = "";
+    if (enquiryDate && phone) sheetKey = sheetKeyOf(phone, enquiryDate);
+    else if (enquiryDate && !text("Mobile")) {
+      const first = noMobileKeyOf(name, enquiryDate);
+      const nth = (noMobileSeen.get(first) ?? 0) + 1;
+      noMobileSeen.set(first, nth);
+      sheetKey = noMobileKeyOf(name, enquiryDate, nth);
+    }
     const done = !!sheetKey && imported.has(sheetKey);
     if (!done && phone && inCrm.has(phone)) problems.push(`Mobile already belongs to a ${inCrm.get(phone)} in the CRM`);
+    // Someone may have typed the number into the sheet after the first import.
+    if (!done && phone && enquiryDate && imported.has(noMobileKeyOf(name, enquiryDate))) {
+      problems.push("May be a lead already imported without its mobile");
+    }
 
     const serial = text("S.No");
     const base = { row, serial, waitingFor, name, phone, stage: text("Lead Status"), source: text("Enquiry Source"), salesperson, remarks };
@@ -316,7 +338,7 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
         sheetSerial: /^\d+$/.test(serial) ? Number(serial) : undefined,
         sheetSalesperson: salesperson || undefined,
         name,
-        phone,
+        phone: phone || undefined,
         stage,
         source,
         interestedIn: interest ? [interest] : [],

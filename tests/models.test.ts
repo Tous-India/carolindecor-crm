@@ -31,6 +31,25 @@ describe("phoneNormalized hook", () => {
     expect(c.phoneNormalized).toBe("9123456789");
   });
 
+  it("an ordinary lead must have a mobile, and a customer always must", async () => {
+    for (const phone of [undefined, "", "  "]) {
+      await expect(new Lead({ name: "A", phone, source: "Website", createdBy }).validate()).rejects.toThrow("phone");
+      await expect(new Customer({ name: "A", phone, createdBy }).validate()).rejects.toThrow("phone");
+    }
+  });
+
+  it("a tracking sheet lead without one leaves both fields unset, never blank", async () => {
+    for (const phone of [undefined, "", "  "]) {
+      const lead = new Lead({ name: "A", ...(phone === undefined ? {} : { phone }), sheetKey: "noMobile:a:2026-09-05", createdBy });
+      await lead.validate();
+      expect(lead.toObject()).not.toHaveProperty("phone");
+      expect(lead.toObject()).not.toHaveProperty("phoneNormalized");
+      lead.phone = "98765 43210";
+      await lead.validate();
+      expect(lead.phoneNormalized).toBe("9876543210");
+    }
+  });
+
   it("new leads are not spam and have no duplicate pointer by default", async () => {
     const lead = new Lead({ name: "A", phone: "9876543210", source: "Website", createdBy });
     await lead.validate();

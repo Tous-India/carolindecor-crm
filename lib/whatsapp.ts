@@ -22,7 +22,7 @@ export const WHATSAPP_OPENED_TEXT = "WhatsApp chat opened";
  */
 export async function openWhatsApp(
   kind: "leads" | "customers",
-  record: { _id: string; phone: string },
+  record: { _id: string; phone?: string },
   text?: string
 ): Promise<{ ok: boolean }> {
   const url = whatsappUrl(record.phone, text);

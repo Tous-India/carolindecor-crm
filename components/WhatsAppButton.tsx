@@ -30,7 +30,7 @@ export function WhatsAppButton({
   label = "WhatsApp",
 }: {
   kind: "leads" | "customers";
-  record: { _id: string; phone: string; owner?: OwnerRef | string | null };
+  record: { _id: string; phone?: string; owner?: OwnerRef | string | null };
   /** The timeline has a new entry. */
   onLogged?: () => void;
   /** Typed into the chat, for the user to check and send. */

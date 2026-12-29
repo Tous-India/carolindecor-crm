@@ -256,7 +256,7 @@ export function LeadsTable({
                   </span>
                 </td>
                 <td className="w-px whitespace-nowrap px-4 py-2.5 font-mono text-ink-secondary">
-                  {lead.phone}
+                  {lead.phone ?? <span className="font-sans">Not recorded</span>}
                 </td>
                 {showStageColumn && (
                   <td className="w-px whitespace-nowrap px-4 py-2.5" onClick={(e) => e.stopPropagation()}>

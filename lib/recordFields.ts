@@ -47,6 +47,10 @@ export function parseLeadSource(raw: unknown, stored?: string | null, isEdit = f
   return source;
 }
 
+/** Something was typed as a mobile. Every form and import must give one. */
+export const hasPhone = (raw: unknown) =>
+  (typeof raw === "string" || typeof raw === "number") && String(raw).trim() !== "";
+
 /** Above this it is a typing mistake, not a kitchen. ₹100 crore. */
 const MAX_MONEY = 1_000_000_000;
 

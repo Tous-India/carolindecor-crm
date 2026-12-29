@@ -15,7 +15,15 @@ import { normalisePhone } from "@/lib/phone";
 const LeadSchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, trim: true },
+    // Only a lead from the old tracking sheet may lack a mobile: it is then
+    // left unset, never blank. sheetKey can't be sent by any form or request.
+    phone: {
+      type: String,
+      required: function (this: { sheetKey?: string | null }) {
+        return !this.sheetKey;
+      },
+      trim: true,
+    },
     // The bare ten digits of `phone` — see lib/phone. Set by the hook below
     // on every save, never by hand. Duplicate checks and mobile search match
     // on this; `phone` keeps whatever the user typed, for display.
@@ -102,7 +110,8 @@ const LeadSchema = new Schema(
     // Set only for leads that came from the old tracking sheet. No defaults,
     // so every other lead simply has none of them.
     //
-    // sheetKey is mobile + enquiry date (see lib/trackerImport), and its
+    // sheetKey is mobile + enquiry date, or name + enquiry date when there is
+    // no mobile (see lib/trackerImport), and its
     // unique index is what stops a second import creating the lead again.
     // The sheet's own S.No can't do that: it is a formula, and renumbers when
     // the sheet is sorted.
@@ -129,7 +138,11 @@ LeadSchema.index({ sheetKey: 1 }, { unique: true, partialFilterExpression: { she
 // manual add, edit, import, website intake. Runs on validate rather than
 // save so `Lead.create` and `insertMany` are covered too.
 LeadSchema.pre("validate", function () {
-  if (this.isModified("phone") || this.phoneNormalized == null) {
+  // No mobile: leave both unset, so nothing ever matches on a blank.
+  if (!this.phone) {
+    this.phone = undefined;
+    this.phoneNormalized = undefined;
+  } else if (this.isModified("phone") || this.phoneNormalized == null) {
     this.phoneNormalized = normalisePhone(this.phone);
   }
 });

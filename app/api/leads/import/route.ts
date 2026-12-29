@@ -7,7 +7,7 @@ import { requirePermission } from "@/lib/permissions.server";
 import { MAX_IMPORT_ROWS, type ParsedRow } from "@/lib/importLeads";
 import type { ClientType, InterestedIn, Stage } from "@/lib/constants";
 import { checkStageChange, stageTimestamps } from "@/lib/leadStage";
-import { parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
+import { hasPhone, parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 
 /**
  * Creates the confirmed rows. One request for the whole batch, not one per
@@ -55,6 +55,7 @@ export async function POST(request: NextRequest) {
       const stage = (r.stage || "New") as Stage;
       // The rows come back from the browser, so the preview having checked
       // them proves nothing: the same rules run again here.
+      if (!hasPhone(r.phone)) throw new Error("Phone is required.");
       const source = parseLeadSource(r.source);
       if (!source.ok) throw new Error(source.error);
       const site = parseSiteFields(r);

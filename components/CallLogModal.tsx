@@ -13,7 +13,8 @@ export type CallLogTarget = {
   kind: "leads" | "customers";
   id: string;
   name: string;
-  phone: string;
+  /** Missing only on a lead without a mobile, which has no call button. */
+  phone?: string;
   /** Leads only — customers have no follow-up date field. */
   nextFollowUpDate?: string | null;
 };
@@ -140,15 +141,17 @@ export function CallLogModal({
 
                 {/* Prominent and selectable — this is often read off one
                     screen and dialled on a phone. */}
-                <div className="mx-5 mt-3 flex shrink-0 items-center gap-2.5 rounded-brand bg-sidebar/60 px-3 py-2.5">
-                  <Phone size={16} className="shrink-0 text-primary" />
-                  <a
-                    href={`tel:${target.phone}`}
-                    className="select-all font-mono text-lg font-semibold tracking-wide text-ink hover:text-primary"
-                  >
-                    {target.phone}
-                  </a>
-                </div>
+                {target.phone && (
+                  <div className="mx-5 mt-3 flex shrink-0 items-center gap-2.5 rounded-brand bg-sidebar/60 px-3 py-2.5">
+                    <Phone size={16} className="shrink-0 text-primary" />
+                    <a
+                      href={`tel:${target.phone}`}
+                      className="select-all font-mono text-lg font-semibold tracking-wide text-ink hover:text-primary"
+                    >
+                      {target.phone}
+                    </a>
+                  </div>
+                )}
 
                 <form
                   onSubmit={handleSubmit}

@@ -8,7 +8,7 @@ import ExcelJS from "exceljs";
 import { connectAndAnnounce, printErrorSafely } from "./announceDb";
 import { NAME_NOT_RECORDED } from "@/lib/constants";
 import { maskPhone } from "@/lib/phone";
-import { planDeals, planLeads, readLeadRows, readPaymentRows } from "@/lib/trackerImport";
+import { planDeals, planLeads, readLeadRows, readPaymentRows, type PlannedLead } from "@/lib/trackerImport";
 
 /**
  * DRY RUN of moving the old tracking workbook into the CRM. There is no
@@ -42,6 +42,7 @@ const count = (values: string[]) => {
   for (const v of values) by.set(v || "(blank)", (by.get(v || "(blank)") ?? 0) + 1);
   return [...by].sort((a, b) => b[1] - a[1]);
 };
+const needsDetails = (p: PlannedLead) => !!p.lead && (!p.lead.source || !p.lead.phone || p.lead.name === NAME_NOT_RECORDED);
 const rupees = (n: number | null) => (n === null ? "" : `Rs ${n.toLocaleString("en-IN")}`);
 
 async function main() {
@@ -80,7 +81,7 @@ async function main() {
     ["Compared with database", conn.name],
     ["Lead rows found", plan.length],
     ["Ready to create", plan.filter((p) => p.outcome === "create").length],
-    ["   of which need details", plan.filter((p) => p.lead && (!p.lead.source || p.lead.name === NAME_NOT_RECORDED)).length],
+    ["   of which need details", plan.filter(needsDetails).length],
     ["Held", plan.filter((p) => p.outcome === "held").length],
     ["Need your decision", plan.filter((p) => p.outcome === "decide").length],
     ["Already imported", plan.filter((p) => p.outcome === "already imported").length],
@@ -119,7 +120,7 @@ async function main() {
   for (const p of plan) if (p.outcome === "held") console.log(`  row ${p.row}  ${maskPhone(p.phone)}  ${p.waitingFor.join("; ")}`);
   console.log("\nRows ready, with details missing");
   for (const p of plan) {
-    if (p.lead && (!p.lead.source || p.lead.name === NAME_NOT_RECORDED)) {
+    if (p.lead && needsDetails(p)) {
       console.log(`  row ${p.row}  ${maskPhone(p.phone)}  stage ${p.lead.stage}, source ${p.lead.source ?? "empty"}${p.lead.name === NAME_NOT_RECORDED ? `, "${NAME_NOT_RECORDED}"` : ""}`);
     }
   }

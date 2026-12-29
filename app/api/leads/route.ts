@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
-import { parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
+import { hasPhone, parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
 
-  if (!body.name || !body.phone) {
+  if (!body.name || !hasPhone(body.phone)) {
     return NextResponse.json({ error: "name and phone are required" }, { status: 400 });
   }
 

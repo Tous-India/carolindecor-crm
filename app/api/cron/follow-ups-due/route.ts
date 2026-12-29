@@ -104,7 +104,7 @@ export async function GET(request: NextRequest) {
     const payload = {
       type: "follow_up_due" as const,
       title: `Follow-up ${when}`,
-      body: `${lead.name} · ${lead.phone} · ${lead.stage}`,
+      body: [lead.name, lead.phone, lead.stage].filter(Boolean).join(" · "),
       link,
       // No actor: nobody did this, a date passed. Leaving it null also stops
       // createNotification's "never notify the actor" rule from suppressing

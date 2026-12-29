@@ -58,6 +58,19 @@ describe("POST /api/leads/[id]/convert", () => {
     expect(lead!.save).not.toHaveBeenCalled();
   });
 
+  it("refuses a lead without a mobile until one is added", async () => {
+    lead!.phone = undefined as never;
+    const res = await convert({ finalDealValue: 390000 });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("Add a mobile number");
+    expect(create).not.toHaveBeenCalled();
+    expect(lead!.stage).toBe("Negotiation");
+    expect(lead!.save).not.toHaveBeenCalled();
+
+    lead!.phone = "9876543210";
+    expect((await convert({ finalDealValue: 390000 })).status).toBe(201);
+  });
+
   it("wins the lead and carries every site and value field to the customer", async () => {
     const res = await convert({ finalDealValue: "3,90,000" });
     expect(res.status).toBe(201);

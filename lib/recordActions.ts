@@ -75,7 +75,7 @@ export function buildLeadActions({
     }
   );
 
-  if (onLogCall) {
+  if (onLogCall && lead.phone) {
     items.push({ key: "call", label: "Log call", icon: Phone, onSelect: () => onLogCall(lead) });
   }
 
@@ -89,8 +89,9 @@ export function buildLeadActions({
   }
 
   // A spam lead can't be converted (the server refuses) — it has to be put
-  // back with "Not spam" first, so Convert isn't offered until then.
-  if (onConvert && !lead.isSpam) {
+  // back with "Not spam" first, so Convert isn't offered until then. The same
+  // goes for a lead with no mobile, unless it is already a customer.
+  if (onConvert && !lead.isSpam && (lead.phone || lead.convertedCustomerId)) {
     // An already-converted lead offers the link to its customer instead.
     items.push(
       lead.convertedCustomerId

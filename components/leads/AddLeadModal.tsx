@@ -47,7 +47,7 @@ const EMPTY_FORM = {
 function formFromLead(lead: LeadClient) {
   return {
     name: lead.name,
-    phone: lead.phone,
+    phone: lead.phone ?? "",
     email: lead.email ?? "",
     clientType: (lead.clientType ?? "") as ClientType | "",
     interestedIn: lead.interestedIn as string[],

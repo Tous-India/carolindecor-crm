@@ -1,7 +1,7 @@
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
-import { parseLeadSource, moneyChangeNotes, parsePastDay, parseSiteFields } from "@/lib/recordFields";
+import { hasPhone, parseLeadSource, moneyChangeNotes, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -77,6 +77,12 @@ export async function PATCH(
       return NextResponse.json({ error: clientType.error }, { status: 400 });
     }
     body.clientType = clientType.value;
+  }
+
+  // The edit form must give a mobile, even for an imported lead without one.
+  // Stage, follow-up and note changes don't send the field.
+  if ("phone" in body && !hasPhone(body.phone)) {
+    return NextResponse.json({ error: "Enter a mobile number." }, { status: 400 });
   }
 
   if ("source" in body) {

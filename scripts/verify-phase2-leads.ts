@@ -1,4 +1,4 @@
-import { api, check, makeUser, mobile, readXlsx, RUN, runChecks, signIn } from "./verifyHarness";
+import { api, BASE, check, makeUser, mobile, readXlsx, RUN, runChecks, signIn } from "./verifyHarness";
 
 /**
  * Part A end to end, against a RUNNING local server on carolcrm_dev: the new
@@ -153,5 +153,45 @@ void runChecks("verify phase 2, leads (writes ZZ TEST data, cleans up by id)", a
   created.leads.push(...imported.map((l) => String(l._id)));
   check("import keeps the rules when the preview is bypassed", imp.body.imported === 1 && imp.body.failures?.length === 2, imp.body);
   check("…and saves the new fields", imported[0]?.lostReason === "Competitor" && imported[0]?.cityOther === "Jind", imported[0]);
+  console.log("9. Leads from the old sheet without a mobile");
+  const sheetLead = async (n: number) => {
+    const doc = await Lead.create({ name: `ZZ TEST no mobile ${RUN}`, source: "BNI", sheetKey: `noMobile:zz test ${RUN}#${n}`, owner: exec._id, createdBy: exec._id });
+    created.leads.push(String(doc._id));
+    return String(doc._id);
+  };
+  const [n1, n2] = [await sheetLead(1), await sheetLead(2)];
+  const unset = async () => {
+    const docs = await Lead.collection.find({ sheetKey: new RegExp(`^noMobile:zz test ${RUN}#`) }).toArray();
+    return docs.length === 2 && docs.every((d) => !("phone" in d) && !("phoneNormalized" in d));
+  };
+  check("two save side by side with both phone fields unset", await unset());
+  check("needs details lists both", (await list("needsDetails=1")).sort().join() === [n1, n2].sort().join());
+  const noteAdded = await api(sExec, "POST", `/api/leads/${n1}/activity`, { type: "note", text: "Asked for a number" });
+  check("a note can be added", noteAdded.status < 300, noteAdded);
+  check("stage, hot and follow-up can change", (await Promise.all([{ stage: "Contacted" }, { isHot: true }, { nextFollowUpDate: "2027-01-15" }].map((b) => patched(b, n2)))).every((s) => s === 200));
+  check("…Lost and back again", (await patched({ stage: "Lost", lostReason: "Competitor" }, n1)) === 200 && (await patched({ stage: "New" }, n1)) === 200);
+  const both = (operation: object) => api(sExec, "POST", "/api/leads/bulk-update", { ids: [n1, n2], operation });
+  check("bulk stage and follow-up work", (await both({ type: "stage", stage: "Negotiation" })).body.changed === 2 && (await both({ type: "followUpDate", date: "2027-01-16" })).status === 200);
+  check("…and none of it stored a blank number", await unset());
+  check("another executive still can't touch it", (await patch({ stage: "New" }, sOther, n1)).status === 404);
+  for (const phone of ["", "  ", null]) {
+    const what = JSON.stringify(phone);
+    const add = await api(sExec, "POST", "/api/leads", { ...base(), phone });
+    if (add.body.lead) created.leads.push(add.body.lead._id);
+    check(`add form refuses ${what}`, add.status === 400, add);
+    check(`edit form refuses ${what}`, (await patched({ phone, city: "Delhi" }, n1)) === 400 && (await patched({ phone, city: "Delhi" }, id)) === 400);
+    const bad = await api(sExec, "POST", "/api/leads/import", { rows: [{ ...row, name: `ZZ TEST bad ${RUN}`, phone, sheetKey: "noMobile:x" }] });
+    check(`the normal importer refuses ${what}`, bad.body.imported === 0 && bad.body.failures?.[0]?.message === "Phone is required.", bad.body);
+    // Refused before anything is saved, so nobody is notified.
+    const web = await fetch(`${BASE}/api/public/leads`, { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": process.env.LEAD_INTAKE_API_KEY ?? "" }, body: JSON.stringify({ name: `ZZ TEST web ${RUN}`, phone }) });
+    check(`the website form refuses ${what}`, web.status === 400, web.status);
+  }
+  const conv = await api(sExec, "POST", `/api/leads/${n1}/convert`, { finalDealValue: 5 });
+  check("can't become a customer", conv.status === 400 && /Add a mobile/.test(conv.body.error) && !(await Customer.exists({ convertedFromLead: n1 })), conv);
+  check("WhatsApp is refused", (await api(sExec, "POST", `/api/leads/${n1}/whatsapp`)).status === 400);
+  const found = mobile();
+  check("adding a mobile works and is not called a duplicate", (await patched({ phone: `+91 ${found}` }, n1)) === 200 && (await Lead.findById(n1, "phoneNormalized").lean())?.phoneNormalized === found);
+  check("…and takes only that lead off the list", (await list("needsDetails=1")).join() === n2);
+
   check("no test user left out of the cleanup list", (await User.countDocuments({ name: new RegExp(`${RUN}$`) })) === created.users.length);
 });

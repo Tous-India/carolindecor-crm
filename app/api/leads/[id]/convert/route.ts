@@ -8,6 +8,8 @@ import { requirePermission } from "@/lib/permissions.server";
 import { checkStageChange, lastWonEntryDate, stageChangeText, stageTimestamps } from "@/lib/leadStage";
 import { moneyChangeNotes } from "@/lib/recordFields";
 
+const NO_MOBILE_TO_CONVERT = "Add a mobile number to this lead before converting it to a customer.";
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -44,6 +46,9 @@ export async function POST(
   const body = await request.json().catch(() => ({}));
   const alreadyConverted = await Customer.exists({ convertedFromLead: lead._id });
   if (!alreadyConverted) {
+    if (!lead.phone) {
+      return NextResponse.json({ error: NO_MOBILE_TO_CONVERT }, { status: 400 });
+    }
     const check = checkStageChange({
       previous: null,
       next: "Won",

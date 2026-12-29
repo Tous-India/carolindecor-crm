@@ -32,6 +32,9 @@ export async function convertLeadToCustomer(
     return { customerId: String(existing._id), created: false };
   }
 
+  // The convert route refuses this first, with a message for the user.
+  if (!lead.phone) throw new Error("A lead without a mobile can't become a customer.");
+
   const customer = await Customer.create({
     name: lead.name,
     phone: lead.phone,

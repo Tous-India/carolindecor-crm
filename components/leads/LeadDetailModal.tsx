@@ -342,7 +342,14 @@ export function LeadDetailModal({
                           mono
                           value={
                             <span className="flex flex-wrap items-center gap-2">
-                              {lead.phone}
+                              {lead.phone ?? (
+                                <span className="font-sans">
+                                  Not recorded
+                                  <span className="block text-xs text-ink-secondary">
+                                    Needed before this lead can become a customer.
+                                  </span>
+                                </span>
+                              )}
                               <WhatsAppButton
                                 kind="leads"
                                 record={lead}
@@ -419,14 +426,17 @@ export function LeadDetailModal({
                         onNoteChange={setNote}
                         onSubmitNote={handleAddNote}
                         submittingNote={submittingNote}
-                        onLogCall={() =>
-                          setCallTarget({
-                            kind: "leads",
-                            id: lead._id,
-                            name: lead.name,
-                            phone: lead.phone,
-                            nextFollowUpDate: lead.nextFollowUpDate,
-                          })
+                        onLogCall={
+                          lead.phone
+                            ? () =>
+                                setCallTarget({
+                                  kind: "leads",
+                                  id: lead._id,
+                                  name: lead.name,
+                                  phone: lead.phone,
+                                  nextFollowUpDate: lead.nextFollowUpDate,
+                                })
+                            : undefined
                         }
                         inputClass="rounded-brand border border-ink/10 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                       />

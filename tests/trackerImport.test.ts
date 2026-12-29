@@ -80,13 +80,20 @@ describe("blanks the owner has ruled on", () => {
   it("no name: says so, and keeps the mobile", () => {
     expect(one({ Client: "" }).lead).toMatchObject({ name: "Name not recorded", phone: "9000000001" });
   });
-  it("no mobile: held, never invented", () => {
-    expect(one({ Mobile: "" })).toMatchObject({ outcome: "held", waitingFor: ["Mobile missing"], phone: "", lead: null });
+  it("no mobile: ready, left unset, never blank or invented", () => {
+    const p = one({ Mobile: "" });
+    expect(p).toMatchObject({ outcome: "create", waitingFor: [], problems: [], lead: { sheetKey: "noMobile:zz test one:2026-09-05" } });
+    expect(p.lead!.phone).toBeUndefined();
+    expect(p.remarks).toContain("No mobile: left empty");
+  });
+  it("something typed that isn't a number still needs a decision", () => {
+    expect(problems({ Mobile: "NA" })).toContain("Not a valid Indian mobile number");
   });
   it("every Won row is held, and says when its source is missing", () => {
     const won = { "Lead Status": "Won", "Final Deal Value": 5 };
     expect(one(won)).toMatchObject({ outcome: "held", waitingFor: ["Payments to be confirmed"], lead: null });
     expect(one({ ...won, "Enquiry Source": "" }).waitingFor).toContain("Enquiry source");
+    expect(one({ ...won, Mobile: "" })).toMatchObject({ outcome: "held", lead: null, waitingFor: ["Payments to be confirmed", "Mobile missing"] });
   });
 });
 
@@ -120,6 +127,30 @@ describe("duplicates and repeat runs", () => {
     const existing = [{ kind: "lead" as const, phoneNormalized: "9111111111", sheetKey: "9000000001:2026-09-05" }];
     const rows = plan([{ ...good, Mobile: 9000000002 }, good], existing);
     expect(rows.map((p) => p.outcome)).toEqual(["create", "already imported"]);
+  });
+});
+
+describe("rows without a mobile", () => {
+  const none = { ...good, Mobile: "" };
+  const saved = (rows: ReturnType<typeof plan>) => rows.map((p) => ({ kind: "lead" as const, sheetKey: p.lead!.sheetKey }));
+
+  it("are never duplicates of each other, even with the same name and day", () => {
+    const rows = plan([none, none, { ...none, Client: "" }, { ...none, Client: "" }]);
+    expect(rows.map((p) => [p.outcome, p.problems])).toEqual(Array(4).fill(["create", []]));
+    expect(new Set(rows.map((p) => p.lead!.sheetKey)).size).toBe(4);
+  });
+  it("don't match a CRM record that has no mobile either", () => {
+    expect(plan([none], [{ kind: "lead" }, { kind: "lead", phone: "", phoneNormalized: "" }])[0].outcome).toBe("create");
+  });
+  it("are recognised on a second run, in any order", () => {
+    const sheet = [none, { ...none, Client: "ZZ TEST Two" }, none];
+    const existing = saved(plan(sheet));
+    expect(plan([sheet[1], sheet[2], sheet[0]], existing).every((p) => p.outcome === "already imported")).toBe(true);
+  });
+  it("ask when the sheet gains the mobile after the import", () => {
+    expect(plan([good], saved(plan([none])))[0]).toMatchObject({
+      outcome: "decide", problems: ["May be a lead already imported without its mobile"],
+    });
   });
 });
 

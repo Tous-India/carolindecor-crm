@@ -23,15 +23,18 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
     row(2, { "Lead Status": "Lost", "Lost Reason": "Carpenter" }),
     row(3, { "Lead Status": "" }),
     row(4, { Client: "", "Lead Status": "", "Enquiry Source": "" }),
+    // No mobile, and alike in name and day: still two separate leads.
+    row(5, { Client: `ZZ TEST no mobile ${RUN}`, Mobile: "" }),
+    row(5, { Client: `ZZ TEST no mobile ${RUN}`, Mobile: "" }),
   ];
   const rows = readLeadRows(trackerWorkbook(sheet));
-  // Only this run's numbers: what else is in the database can't matter.
-  const phones = sheet.map((r) => String(r.Mobile));
+  // Only this run's records: what else is in the database can't matter.
+  const phones = sheet.map((r) => String(r.Mobile)).filter(Boolean);
   const existing = async (): Promise<ExistingRecord[]> =>
-    (await Lead.find({ phoneNormalized: { $in: phones } }, "phoneNormalized sheetKey").lean()).map((l) => ({ kind: "lead", ...l }));
+    (await Lead.find({ $or: [{ phoneNormalized: { $in: phones } }, { _id: { $in: created.leads } }] }, "phoneNormalized sheetKey").lean()).map((l) => ({ kind: "lead", ...l }));
 
   const first = planLeads(rows, await existing(), []);
-  check("first run: three to create, one to decide", first.map((p) => p.outcome).join() === "create,create,decide,create", first);
+  check("first run: five to create, one to decide", first.map((p) => p.outcome).join() === "create,create,decide,create,create,create", first);
 
   const by = new Types.ObjectId();
   const save = async (lead: NonNullable<(typeof first)[number]["lead"]>) => {
@@ -58,17 +61,23 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
   const blank = await Lead.findById(created.leads[2]).lean();
   check("no name and no source saves as ruled", blank?.name === "Name not recorded" && blank.source === undefined && blank.stage === "New", blank);
 
+  const bare = await Lead.collection.find({ _id: { $in: created.leads.slice(3).map((id) => new Types.ObjectId(id)) } }).toArray();
+  check("no mobile: both saved, with neither phone field stored", bare.length === 2 && bare.every((l) => !("phone" in l) && !("phoneNormalized" in l)), bare);
+
   const again = planLeads(rows, await existing(), []);
-  check("second run creates nothing", again.map((p) => p.outcome).join() === "already imported,already imported,decide,already imported", again);
+  check("second run creates nothing", again.map((p) => p.outcome).join() === "already imported,already imported,decide,already imported,already imported,already imported", again);
 
   await Lead.init();
   const refused = await save(first[0].lead!).then(() => null, (e: { code?: number }) => e.code);
   check("the database itself refuses the same row twice", refused === 11000, refused);
+
+  const refusedToo = await save(first[4].lead!).then(() => null, (e: { code?: number }) => e.code);
+  check("…and the same row without a mobile", refusedToo === 11000, refusedToo);
 
   // Every ordinary lead has no key, and must not collide on that.
   for (const n of [1, 2]) {
     const plain = await Lead.create({ name: `ZZ TEST plain ${n} ${RUN}`, phone: mobile(), source: "BNI", createdBy: by });
     created.leads.push(String(plain._id));
   }
-  check("leads without a key still save side by side", created.leads.length === 5);
+  check("leads without a key still save side by side", created.leads.length === 7);
 });

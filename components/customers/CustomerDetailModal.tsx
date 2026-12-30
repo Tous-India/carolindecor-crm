@@ -25,8 +25,9 @@ import { emitProjectChanged, onProjectChanged } from "@/lib/projectEvents";
 import { buildCustomerActions } from "@/lib/recordActions";
 import type { CustomerClient, ProjectClient, OwnerRef, ServiceRequestClient } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 import { DetailField as Field, SiteDetails } from "@/components/SiteFields";
+import { MessageSentField } from "@/components/MessageSent";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { LoadError } from "@/components/LoadError";
 import { Skeleton } from "@/components/Skeleton";
@@ -386,7 +387,7 @@ export function CustomerDetailModal({
                       </div>
                     </div>
 
-                    <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
+                    <div className={`${MODAL_BODY} mt-4 space-y-5 px-6 pb-6`}>
                       <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                         <Field
                           label="Phone"
@@ -400,6 +401,21 @@ export function CustomerDetailModal({
                                 onLogged={() => void refreshCustomer()}
                               />
                             </span>
+                          }
+                        />
+                        <Field
+                          label="WhatsApp Message"
+                          value={
+                            <MessageSentField
+                              kind="customers"
+                              record={customer}
+                              onChanged={(mark) => {
+                                setCustomer((prev) => (prev ? { ...prev, ...mark } : prev));
+                                // For the new timeline entry.
+                                void refreshCustomer();
+                                onCustomerChanged?.();
+                              }}
+                            />
                           }
                         />
                         <Field label="Email" value={customer.email || "-"} />

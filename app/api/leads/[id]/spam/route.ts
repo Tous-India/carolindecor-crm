@@ -4,7 +4,7 @@ import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
 import { getSessionUser, leadScopeFilter, requireRecordOwnership } from "@/lib/session";
 import { adminIds, createNotifications } from "@/lib/notifications";
-import { SPAM_REASON_LABELS, type SpamReason } from "@/lib/constants";
+import { MARKED_SPAM_TEXT, notSpamText } from "@/lib/spamFilter";
 
 /**
  * "Mark as spam" and "Not spam".
@@ -53,16 +53,14 @@ export async function POST(
     }
     lead.isSpam = true;
     if (!lead.spamReasons.includes("manual")) lead.spamReasons.push("manual");
-    lead.activityLog.push({ type: "note", text: "Marked as spam", date: new Date(), by: user.id });
+    lead.activityLog.push({ type: "note", text: MARKED_SPAM_TEXT, date: new Date(), by: user.id });
   } else {
-    const cleared = (lead.spamReasons as SpamReason[])
-      .map((r) => SPAM_REASON_LABELS[r] ?? r)
-      .join(", ");
+    const text = notSpamText(lead.spamReasons);
     lead.isSpam = false;
     lead.spamReasons = [];
     lead.activityLog.push({
       type: "note",
-      text: cleared ? `Marked as not spam (was flagged: ${cleared})` : "Marked as not spam",
+      text,
       date: new Date(),
       by: user.id,
     });

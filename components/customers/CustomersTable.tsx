@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/formatDate";
 import { OwnerQuickSelect } from "@/components/OwnerQuickSelect";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { useCanEditRecord } from "@/components/WhatsAppButton";
+import { MessageSentBadge } from "@/components/MessageSent";
 import { openWhatsApp } from "@/lib/whatsapp";
 
 export function CustomersTable({
@@ -23,6 +24,7 @@ export function CustomersTable({
   onDelete,
   onLogCall,
   onOwnerChanged,
+  onToggleMessageSent,
   selection,
 }: {
   customers: CustomerClient[];
@@ -37,6 +39,7 @@ export function CustomersTable({
   onLogCall?: (customer: CustomerClient) => void;
   /** Merges the record back into the list after an owner change. */
   onOwnerChanged?: (updated: CustomerClient) => void;
+  onToggleMessageSent?: (customer: CustomerClient) => void;
   /** Omitted entirely when the caller doesn't support bulk selection. */
   selection?: {
     selectedIds: string[];
@@ -59,6 +62,7 @@ export function CustomersTable({
       onDelete,
       onLogCall,
       onWhatsApp: canEdit(customer) ? (c) => void openWhatsApp("customers", c) : undefined,
+      onToggleMessageSent: canEdit(customer) ? onToggleMessageSent : undefined,
     });
   }
 
@@ -155,8 +159,12 @@ export function CustomersTable({
               {/* The one column allowed to wrap — clamped to two lines with
                   a tooltip, so no single entry changes the row height. */}
               <td className="w-full min-w-[11rem] px-4 py-2.5 font-medium text-ink">
-                <span className="line-clamp-2" title={customer.name}>
-                  {customer.name}
+                <span className="block" title={customer.name}>
+                  <span className="line-clamp-2 break-words">{customer.name}</span>
+                  {/* Under the name, as in LeadsTable. */}
+                  <span className="flex flex-wrap gap-1 empty:hidden">
+                    <MessageSentBadge record={customer} />
+                  </span>
                 </span>
               </td>
               <td className="w-px whitespace-nowrap px-4 py-2.5 font-mono text-ink-secondary">

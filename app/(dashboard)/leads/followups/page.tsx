@@ -8,6 +8,7 @@ import { LeadDetailModal } from "@/components/leads/LeadDetailModal";
 import { RecordDeepLink } from "@/components/RecordDeepLink";
 import { FilterDeepLink } from "@/components/FilterDeepLink";
 import { STUCK_AFTER_DAYS } from "@/lib/attention";
+import { setMessageSent } from "@/components/MessageSent";
 import { LeadsTable } from "@/components/leads/LeadsTable";
 import { AddLeadModal } from "@/components/leads/AddLeadModal";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
@@ -118,6 +119,17 @@ export default function FollowUpsPage() {
     }
 
     setToast("Lead deleted");
+  }
+
+  async function handleToggleMessageSent(lead: LeadClient) {
+    const result = await setMessageSent("leads", lead._id, !lead.messageSentAt);
+    if ("error" in result) {
+      setToast({ text: result.error, tone: "danger" });
+      return;
+    }
+    // Reloaded rather than merged: it may no longer match the message filter.
+    refresh();
+    setToast(result.mark.messageSentAt ? "Marked as message sent" : "Message sent mark removed");
   }
 
   return (
@@ -243,6 +255,7 @@ export default function FollowUpsPage() {
             refresh();
             setToast("Follow-up date updated");
           }}
+          onToggleMessageSent={handleToggleMessageSent}
           onStageError={(text) => setToast({ text, tone: "danger" })}
           onStageConverted={() => {
             refresh();
@@ -284,6 +297,7 @@ export default function FollowUpsPage() {
         members={members}
         note={`Select all covers the ${leads.length} follow-up${leads.length === 1 ? "" : "s"} in this window.`}
         onClear={clear}
+        onError={(text) => setToast({ text, tone: "danger" })}
         onDone={(message, tone) => {
           clear();
           refresh();

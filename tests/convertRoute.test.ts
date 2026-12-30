@@ -98,4 +98,17 @@ describe("POST /api/leads/[id]/convert", () => {
     expect((await res.json()).customerId).toBe(String(existing._id));
     expect(create).not.toHaveBeenCalled();
   });
+
+  it("carries a message-sent mark across, and never makes one", async () => {
+    await convert({ finalDealValue: 5 });
+    expect((create.mock.calls[0] as unknown as [Record<string, unknown>])[0].messageSentAt).toBeNull();
+
+    create.mockClear();
+    const when = new Date("2026-12-01T10:00:00Z");
+    lead!.set({ messageSentAt: when, messageSentBy: userId, messageSentByName: "Asha" });
+    await convert({ finalDealValue: 5 });
+    const made = (create.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(made.messageSentAt).toEqual(when);
+    expect(made.messageSentByName).toBe("Asha");
+  });
 });

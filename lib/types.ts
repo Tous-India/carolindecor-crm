@@ -20,6 +20,7 @@ import type {
   SpamReason,
 } from "@/lib/constants";
 import type { DuplicateMatch } from "@/lib/duplicates";
+import type { MessageSentMark } from "@/lib/messageSent";
 import type { SpecRow } from "@/lib/projectFields";
 import type { OverallStatus, PaymentSummary, StagePlanRow } from "@/lib/payments";
 
@@ -53,7 +54,7 @@ export type SiteFields = {
   finalDealValue?: number | null;
 };
 
-export type LeadClient = SiteFields & {
+export type LeadClient = SiteFields & MessageSentMark & {
   _id: string;
   name: string;
   /** Missing only on leads from the old tracking sheet that never had one. */
@@ -112,7 +113,7 @@ export type TeamMember = {
   ownedCustomers?: number;
 };
 
-export type CustomerClient = SiteFields & {
+export type CustomerClient = SiteFields & MessageSentMark & {
   _id: string;
   name: string;
   phone: string;

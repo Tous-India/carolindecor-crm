@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, Download, Upload, X } from "lucide-react";
 import { validateImportFile } from "@/lib/fileLimits";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 import type { DuplicateMatch } from "@/lib/duplicates";
 import { DuplicateMatchList } from "@/components/DuplicateWarning";
 
@@ -183,7 +183,7 @@ export function ImportDialog({
             </Dialog.Close>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className={`${MODAL_BODY} px-5 py-4`}>
             {!preview ? (
               <>
                 <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">

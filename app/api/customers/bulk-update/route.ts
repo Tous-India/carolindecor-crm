@@ -7,13 +7,18 @@ import { getSessionUser, writableCustomerFilter } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { createNotification } from "@/lib/notifications";
 import { recordDeletions } from "@/lib/audit";
+import { markMessageSent } from "@/lib/messageSent.server";
 
-type Operation = { type: "owner"; owner: string } | { type: "delete" };
+type Operation =
+  | { type: "owner"; owner: string }
+  | { type: "messageSent"; sent: boolean }
+  | { type: "delete" };
 
 /**
  * Bulk customer actions. Deliberately narrower than leads: customers have no
  * stage, and their meaningful data (projects, service requests) is
- * per-record, so owner and delete are the only operations that generalise.
+ * per-record, so owner, the message-sent mark and delete are the only
+ * operations that generalise.
  *
  * Scoping works the same way as leads — the id list is filtered by
  * writableCustomerFilter rather than trusted.
@@ -77,6 +82,19 @@ export async function POST(request: NextRequest) {
       requested: ids.length,
       changed: res.modifiedCount,
       skipped: ids.length - res.matchedCount,
+    });
+  }
+
+  if (operation.type === "messageSent") {
+    if (typeof operation.sent !== "boolean") {
+      return NextResponse.json({ error: "sent must be true or false" }, { status: 400 });
+    }
+    const { matched, changed } = await markMessageSent("customers", scope, operation.sent, user);
+    return NextResponse.json({
+      requested: ids.length,
+      changed,
+      skipped: ids.length - matched,
+      unchanged: matched - changed,
     });
   }
 

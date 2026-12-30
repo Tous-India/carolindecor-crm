@@ -43,6 +43,12 @@ import { LoadError } from "@/components/LoadError";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import type { LeadClient, TeamMember } from "@/lib/types";
 import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
+import { DateRangeFilter } from "@/components/DateRangeFilter";
+import { setMessageSent } from "@/components/MessageSent";
+import { rangeParams, type RangeKey } from "@/lib/dateRange";
+import { MESSAGE_SENT_FILTERS } from "@/lib/messageSent";
+import { todayInIndia } from "@/lib/payments";
+import { normalisePhone } from "@/lib/phone";
 import { setLeadSpam } from "@/components/leads/spamActions";
 
 // Stable identity: a fresh [] each render would be a new "empty" value every
@@ -59,7 +65,18 @@ const EMPTY_FILTERS = {
   owner: "",
   /** "1" shows only leads missing a source, name or mobile. */
   needsDetails: "",
+  /** "yes" or "no" — see lib/messageSent. */
+  messageSent: "",
+  /** "1" shows only leads whose mobile is on another lead too. */
+  sharedMobile: "",
 };
+
+const EMPTY_PERIOD = { range: "all" as RangeKey, customFrom: "", customTo: "" };
+
+const SHARED_MOBILE_OPTIONS = [
+  { value: "", label: "Any mobile" },
+  { value: "1", label: "Shared mobile" },
+];
 
 const DETAILS_OPTIONS = [
   { value: "", label: "Any details" },
@@ -82,6 +99,9 @@ export default function AllLeadsPage() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
+  // By enquiry date. "All Time" by default, as on Customers.
+  const [period, setPeriod] = useState(EMPTY_PERIOD);
+  const [draftPeriod, setDraftPeriod] = useState(EMPTY_PERIOD);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // "Hot" shares the stage tab row but filters on the flag, not the stage.
   // "Spam" is a different list altogether, fetched from the server's Spam
@@ -119,9 +139,18 @@ export default function AllLeadsPage() {
     Object.entries(filters).forEach(([key, value]) => {
       if (value) params.set(key, value);
     });
+    // The day in India, whatever this device's clock is set to.
+    const { from, to } = rangeParams(
+      period.range,
+      period.customFrom,
+      period.customTo,
+      todayInIndia()
+    );
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
     if (q) params.set("q", q);
     return params.toString();
-  }, [filters, q]);
+  }, [filters, period, q]);
   // What the visible list (and "Current view" export) is fetched with.
   const filterQuery = inSpamView
     ? [baseQuery, "view=spam"].filter(Boolean).join("&")
@@ -196,11 +225,16 @@ export default function AllLeadsPage() {
   const sortedLeads = useMemo(
     () =>
       [...leads].sort((a, b) => {
+        // Leads sharing a mobile sit together, or the pairs can't be seen.
+        if (filters.sharedMobile) {
+          const byMobile = normalisePhone(a.phone).localeCompare(normalisePhone(b.phone));
+          if (byMobile) return byMobile;
+        }
         // Hot first, then the existing newest-first order within each group.
         if (!!a.isHot !== !!b.isHot) return a.isHot ? -1 : 1;
         return a.createdAt < b.createdAt ? 1 : -1;
       }),
-    [leads]
+    [leads, filters.sharedMobile]
   );
 
   const counts = useMemo(() => {
@@ -230,15 +264,18 @@ export default function AllLeadsPage() {
 
   function openFiltersSheet() {
     setDraftFilters(filters);
+    setDraftPeriod(period);
     setFiltersOpen(true);
   }
 
   function applyDraftFilters() {
     setFilters(draftFilters);
+    setPeriod(draftPeriod);
     setFiltersOpen(false);
   }
 
-  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+  const activeFilterCount =
+    Object.values(filters).filter(Boolean).length + (period.range === "all" ? 0 : 1);
 
   async function handleDelete(lead: LeadClient) {
     const ok = await confirm({
@@ -312,6 +349,17 @@ export default function AllLeadsPage() {
     // It has changed lists either way, so both reload.
     refreshAll();
     setToast(toSpam ? "Moved to Spam" : "Moved back to leads");
+  }
+
+  async function handleToggleMessageSent(lead: LeadClient) {
+    const result = await setMessageSent("leads", lead._id, !lead.messageSentAt);
+    if ("error" in result) {
+      setToast({ text: result.error, tone: "danger" });
+      return;
+    }
+    // Reloaded rather than merged: it may no longer match the message filter.
+    refreshAll();
+    setToast(result.mark.messageSentAt ? "Marked as message sent" : "Message sent mark removed");
   }
 
   function tabClass(active: boolean, stage?: Stage) {
@@ -488,6 +536,24 @@ export default function AllLeadsPage() {
         </div>
         <div className={filterWidth}>
           <SelectField
+            ariaLabel="Filter by message sent"
+            value={filters.messageSent}
+            onValueChange={(v) => updateFilter("messageSent", v)}
+            options={MESSAGE_SENT_FILTERS}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by shared mobile"
+            value={filters.sharedMobile}
+            onValueChange={(v) => updateFilter("sharedMobile", v)}
+            options={SHARED_MOBILE_OPTIONS}
+            triggerClassName={filterTrigger}
+          />
+        </div>
+        <div className={filterWidth}>
+          <SelectField
             ariaLabel="Filter by source"
             value={filters.source}
             onValueChange={(v) => updateFilter("source", v)}
@@ -558,6 +624,21 @@ export default function AllLeadsPage() {
             />
           </div>
         )}
+        <div
+          role="group"
+          aria-label="Enquiry date"
+          className="flex w-full flex-wrap items-center gap-2"
+        >
+          <span className="text-sm text-ink-secondary">Enquiry date</span>
+          <DateRangeFilter
+            value={period.range}
+            onChange={(range) => setPeriod((p) => ({ ...p, range }))}
+            customFrom={period.customFrom}
+            customTo={period.customTo}
+            onCustomFromChange={(customFrom) => setPeriod((p) => ({ ...p, customFrom }))}
+            onCustomToChange={(customTo) => setPeriod((p) => ({ ...p, customTo }))}
+          />
+        </div>
       </div>
 
       {/* Mobile filters trigger — below md */}
@@ -595,7 +676,9 @@ export default function AllLeadsPage() {
                       ? `No leads match “${q}”.`
                       : selectedStage === "Hot"
                         ? "No hot leads. Use the flame icon on a row to mark one."
-                        : "No leads in this stage."}
+                        : activeFilterCount > 0
+                          ? "No leads match these filters."
+                          : "No leads in this stage."}
                 </p>
               </div>
             ) : (
@@ -609,6 +692,7 @@ export default function AllLeadsPage() {
                   setVisible((ls) => ls.map((l) => (l._id === updated._id ? updated : l)))
                 }
                 onToggleSpam={handleToggleSpam}
+                onToggleMessageSent={handleToggleMessageSent}
                 canDelete={canDeleteLeads}
                 showStageColumn={
                   selectedStage === "All" || selectedStage === "Hot" || selectedStage === "Spam"
@@ -688,6 +772,48 @@ export default function AllLeadsPage() {
                   </div>
 
                   <div className="mt-4 flex-1 space-y-4 overflow-y-auto">
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Enquiry Date</label>
+                      <div className="mt-1">
+                        <DateRangeFilter
+                          layout="stacked"
+                          value={draftPeriod.range}
+                          onChange={(range) => setDraftPeriod((p) => ({ ...p, range }))}
+                          customFrom={draftPeriod.customFrom}
+                          customTo={draftPeriod.customTo}
+                          onCustomFromChange={(customFrom) =>
+                            setDraftPeriod((p) => ({ ...p, customFrom }))
+                          }
+                          onCustomToChange={(customTo) =>
+                            setDraftPeriod((p) => ({ ...p, customTo }))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">WhatsApp Message</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Message sent"
+                          value={draftFilters.messageSent}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, messageSent: v }))}
+                          options={MESSAGE_SENT_FILTERS}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">Mobile</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Shared mobile"
+                          value={draftFilters.sharedMobile}
+                          onValueChange={(v) => setDraftFilters((f) => ({ ...f, sharedMobile: v }))}
+                          options={SHARED_MOBILE_OPTIONS}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
                     <div>
                       <label className="block text-sm font-medium text-ink">Details</label>
                       <div className="mt-1">
@@ -795,7 +921,10 @@ export default function AllLeadsPage() {
                   <div className="mt-4 flex shrink-0 gap-2 border-t border-ink/10 pt-4">
                     <button
                       type="button"
-                      onClick={() => setDraftFilters(EMPTY_FILTERS)}
+                      onClick={() => {
+                        setDraftFilters(EMPTY_FILTERS);
+                        setDraftPeriod(EMPTY_PERIOD);
+                      }}
                       className="rounded-brand border border-ink/10 px-4 py-2.5 text-sm font-medium text-ink-secondary hover:bg-sidebar"
                     >
                       Clear
@@ -823,7 +952,9 @@ export default function AllLeadsPage() {
             ? `Select all covers the ${filteredLeads.length} shown by the current filter, not all ${sortedLeads.length} leads.`
             : undefined
         }
+        inSpamView={inSpamView}
         onClear={clear}
+        onError={(text) => setToast({ text, tone: "danger" })}
         onDone={(message, tone) => {
           clear();
           refreshAll();
@@ -840,6 +971,14 @@ export default function AllLeadsPage() {
         onApply={(owner) => {
           setFilters((f) => ({ ...f, owner }));
           setDraftFilters((f) => ({ ...f, owner }));
+        }}
+      />
+      {/* /leads?sharedMobile=1, from the dashboard. */}
+      <FilterDeepLink
+        param="sharedMobile"
+        onApply={() => {
+          setFilters((f) => ({ ...f, sharedMobile: "1" }));
+          setDraftFilters((f) => ({ ...f, sharedMobile: "1" }));
         }}
       />
 

@@ -3,7 +3,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 
 export const MODAL_INPUT =
   "mt-1 block w-full rounded-brand border border-ink/10 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
@@ -85,6 +85,32 @@ export function ModalShell({
   );
 }
 
+/**
+ * A form inside a ModalShell: the fields scroll, the error and the buttons
+ * below them don't, so Save is reachable however short the window is.
+ */
+export function ModalForm({
+  onSubmit,
+  error,
+  footer,
+  children,
+}: {
+  onSubmit: (e: React.FormEvent) => void;
+  error?: React.ReactNode;
+  footer: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+      <div className={`${MODAL_BODY} space-y-3 px-5 pb-4 pt-4`}>{children}</div>
+      <div className="shrink-0 space-y-3 border-t border-ink/10 px-5 py-3">
+        {error && <ModalError>{error}</ModalError>}
+        {footer}
+      </div>
+    </form>
+  );
+}
+
 export function ModalError({ children }: { children: React.ReactNode }) {
   return (
     <p role="alert" className="rounded-brand bg-danger/10 px-3 py-2 text-sm text-danger">
@@ -107,7 +133,7 @@ export function ModalFooter({
   danger?: boolean;
 }) {
   return (
-    <div className="flex justify-end gap-2 pt-1">
+    <div className="flex justify-end gap-2">
       <Dialog.Close asChild>
         <button
           type="button"

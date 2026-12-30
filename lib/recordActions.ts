@@ -1,4 +1,5 @@
 import {
+  CheckCheck,
   ExternalLink,
   Eye,
   Flame,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import type { RowAction } from "@/components/RowActionsMenu";
 import type { CustomerClient, LeadClient } from "@/lib/types";
+import type { MessageSentMark } from "@/lib/messageSent";
 import { whatsappUrl } from "@/lib/whatsapp";
 
 /**
@@ -30,6 +32,16 @@ import { whatsappUrl } from "@/lib/whatsapp";
  * a short menu.
  */
 
+/** Separate from "WhatsApp" above it: that opens a chat, this is a person saying a message went. */
+function messageSentAction<T extends MessageSentMark>(record: T, onSelect: (record: T) => void): RowAction {
+  return {
+    key: "messageSent",
+    label: record.messageSentAt ? "Undo message sent" : "Mark message sent",
+    icon: CheckCheck,
+    onSelect: () => onSelect(record),
+  };
+}
+
 export function buildLeadActions({
   lead,
   canDelete,
@@ -42,6 +54,7 @@ export function buildLeadActions({
   onConvert,
   onViewCustomer,
   onToggleSpam,
+  onToggleMessageSent,
 }: {
   lead: LeadClient;
   canDelete: boolean;
@@ -57,6 +70,8 @@ export function buildLeadActions({
   onViewCustomer?: (customerId: string) => void;
   /** Omitted for users who can't edit the lead. */
   onToggleSpam?: (lead: LeadClient) => void;
+  /** Omitted for users who can't edit the lead. */
+  onToggleMessageSent?: (lead: LeadClient) => void;
 }): RowAction[] {
   const items: RowAction[] = [];
 
@@ -87,6 +102,8 @@ export function buildLeadActions({
       onSelect: () => onWhatsApp(lead),
     });
   }
+
+  if (onToggleMessageSent) items.push(messageSentAction(lead, onToggleMessageSent));
 
   // A spam lead can't be converted (the server refuses) — it has to be put
   // back with "Not spam" first, so Convert isn't offered until then. The same
@@ -141,6 +158,7 @@ export function buildCustomerActions({
   onDelete,
   onLogCall,
   onWhatsApp,
+  onToggleMessageSent,
 }: {
   customer: CustomerClient;
   canDelete: boolean;
@@ -150,6 +168,8 @@ export function buildCustomerActions({
   onLogCall?: (customer: CustomerClient) => void;
   /** Dropped for a number WhatsApp can't open. */
   onWhatsApp?: (customer: CustomerClient) => void;
+  /** Omitted for users who can't edit the customer. */
+  onToggleMessageSent?: (customer: CustomerClient) => void;
 }): RowAction[] {
   const items: RowAction[] = [];
 
@@ -176,6 +196,8 @@ export function buildCustomerActions({
       onSelect: () => onWhatsApp(customer),
     });
   }
+
+  if (onToggleMessageSent) items.push(messageSentAction(customer, onToggleMessageSent));
 
   if (canDelete) {
     items.push({

@@ -37,7 +37,19 @@ const BASE =
  * content until it hits the cap, at which point the middle region (the one
  * with `min-h-0 flex-1 overflow-y-auto`) takes the scrolling.
  */
-export const MODAL_PANEL = `${BASE} flex flex-col overflow-hidden`;
+export const MODAL_PANEL = `${BASE} flex flex-col overflow-hidden supports-[overflow:clip]:overflow-clip`;
+
+/**
+ * The part of a MODAL_PANEL that scrolls. Everything tall goes in here, and
+ * the buttons go after it, so they are always on screen.
+ *
+ * `relative` matters: a dropdown in a form carries a hidden, absolutely
+ * positioned native select. Without a positioned scroll area those hang off
+ * the panel instead, make it taller than it looks, and the browser can then
+ * scroll the panel itself: title gone, blank space below. overflow-clip above
+ * is the second lock, since a clipped box can't be scrolled at all.
+ */
+export const MODAL_BODY = "relative min-h-0 flex-1 overflow-y-auto";
 
 /** One scrolling region, padding on the card itself — short dialogs. */
 export const MODAL_SHEET = `${BASE} overflow-y-auto`;

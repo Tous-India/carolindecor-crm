@@ -18,6 +18,7 @@ import { hasPermission } from "@/lib/permissions.server";
 import { loadLeadMetrics } from "@/lib/leadMetrics.server";
 import { NOT_SPAM } from "@/lib/spamFilter";
 import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
+import { leadIdsSharingMobile } from "@/lib/sharedMobile.server";
 import { projectsWithPayments } from "@/lib/paymentList.server";
 
 const RECENT_ACTIVITY_LIMIT = 10;
@@ -94,6 +95,7 @@ export async function GET() {
     leadsWithoutFollowUp,
     overdueFollowUps,
     overduePayments,
+    leadsSharingMobile,
   ] = await Promise.all([
     loadLeadMetrics(leadFilter, { since: monthStart }),
     Customer.countDocuments(custFilter),
@@ -196,6 +198,7 @@ export async function GET() {
           };
         })
       : null,
+    leadIdsSharingMobile(leadFilter).then((ids) => ids.length),
   ]);
 
   // Merge the two activity streams, then re-sort/trim across both.
@@ -239,7 +242,7 @@ export async function GET() {
       unassignedLeads: canSeeUnassigned ? unassignedLeads : null,
       unassignedCustomers: canSeeUnassigned ? unassignedCustomers : null,
     },
-    attention: { stuckLeads, leadsWithoutFollowUp, overdueFollowUps, overduePayments },
+    attention: { stuckLeads, leadsWithoutFollowUp, overdueFollowUps, overduePayments, leadsSharingMobile },
     // Every stage, always, so the chart axis is stable even at zero. A
     // converted lead is counted under Won, so the bars sum to All Leads.
     leadsByStage: FILTERABLE_STAGES.map((stage) => ({

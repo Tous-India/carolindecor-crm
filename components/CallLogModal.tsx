@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Phone, X } from "lucide-react";
 import { CALL_OUTCOMES, type CallOutcome } from "@/lib/constants";
 import { RequiredMark } from "@/components/RequiredMark";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 
 export type CallLogTarget = {
   kind: "leads" | "customers";
@@ -155,8 +155,9 @@ export function CallLogModal({
 
                 <form
                   onSubmit={handleSubmit}
-                  className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pb-5 pt-4"
+                  className="flex min-h-0 flex-1 flex-col"
                 >
+                  <div className={`${MODAL_BODY} space-y-3 px-5 pb-3 pt-4`}>
                   <div>
                     <label htmlFor="call-outcome" className={labelClass}>
                       Outcome
@@ -224,8 +225,9 @@ export function CallLogModal({
                   </div>
 
                   {error && <p className="text-sm text-danger">{error}</p>}
+                  </div>
 
-                  <div className="flex justify-end gap-2 pt-1">
+                  <div className="flex shrink-0 justify-end gap-2 border-t border-ink/10 px-5 py-3">
                     <Dialog.Close asChild>
                       <button
                         type="button"

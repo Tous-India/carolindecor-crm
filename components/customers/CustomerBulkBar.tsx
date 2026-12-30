@@ -1,16 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { CheckCheck, Trash2, Undo2 } from "lucide-react";
 import { BulkActionBar, bulkTriggerClass } from "@/components/BulkActionBar";
 import { SelectField } from "@/components/SelectField";
 import { RowActionsMenu, type RowAction } from "@/components/RowActionsMenu";
+import { exportSelectedActions } from "@/components/bulkExport";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { describeBulkResult, type BulkResult } from "@/components/useBulkSelection";
 import type { TeamMember } from "@/lib/types";
 
-type Operation = { type: "owner"; owner: string } | { type: "delete" };
+type Operation =
+  | { type: "owner"; owner: string }
+  | { type: "messageSent"; sent: boolean }
+  | { type: "delete" };
 
 export function CustomerBulkBar({
   selectedIds,
@@ -18,12 +22,15 @@ export function CustomerBulkBar({
   note,
   onClear,
   onDone,
+  onError,
 }: {
   selectedIds: string[];
   members: TeamMember[];
   note?: string;
   onClear: () => void;
   onDone: (message: string, tone?: "danger") => void;
+  /** Something failed that changed no customer, so the selection is kept. */
+  onError: (message: string) => void;
 }) {
   const confirm = useConfirm();
   const { can } = usePermissions();
@@ -66,13 +73,28 @@ export function CustomerBulkBar({
 
   const moreActions: RowAction[] = [
     {
+      key: "messageSent",
+      label: "Mark message sent",
+      icon: CheckCheck,
+      onSelect: () => void run({ type: "messageSent", sent: true }, "marked as message sent"),
+    },
+    {
+      key: "messageNotSent",
+      label: "Undo message sent",
+      icon: Undo2,
+      onSelect: () => void run({ type: "messageSent", sent: false }, "no longer marked as message sent"),
+    },
+    ...exportSelectedActions("customers", selectedIds, onError),
+  ];
+  if (can("customers.delete")) {
+    moreActions.push({
       key: "delete",
       label: `Delete ${selectedIds.length} customer${selectedIds.length === 1 ? "" : "s"}`,
       icon: Trash2,
       danger: true,
       onSelect: () => void handleDelete(),
-    },
-  ];
+    });
+  }
 
   return (
     <BulkActionBar count={selectedIds.length} noun="customer" onClear={onClear} note={note}>
@@ -92,9 +114,7 @@ export function CustomerBulkBar({
         />
       )}
 
-      {can("customers.delete") && (
-        <RowActionsMenu label="selected customers" trigger="more" actions={moreActions} />
-      )}
+      <RowActionsMenu label="selected customers" trigger="more" actions={moreActions} />
     </BulkActionBar>
   );
 }

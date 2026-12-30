@@ -3,17 +3,21 @@ import { connectDB } from "@/lib/db";
 import { Lead } from "@/models/Lead";
 import { getSessionUser, writableLeadFilter } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
-import { createNotification } from "@/lib/notifications";
+import { adminIds, createNotification, createNotifications } from "@/lib/notifications";
 import { STAGES, type Stage } from "@/lib/constants";
 import { convertedLeadIds } from "@/lib/convertedLeads";
 import { checkStageChange, stageChangeText, stageTimestamps } from "@/lib/leadStage";
 import { recordDeletions } from "@/lib/audit";
+import { markMessageSent } from "@/lib/messageSent.server";
+import { MARKED_SPAM_TEXT, NOT_SPAM, notSpamText, ONLY_SPAM } from "@/lib/spamFilter";
 
 type Operation =
   | { type: "stage"; stage: Stage; lostReason?: string; lostNote?: string }
   | { type: "owner"; owner: string }
   | { type: "followUpDate"; date: string | null }
   | { type: "hot"; isHot: boolean }
+  | { type: "spam"; spam: boolean }
+  | { type: "messageSent"; sent: boolean }
   | { type: "delete" };
 
 /**
@@ -121,7 +125,9 @@ export async function POST(request: NextRequest) {
           }) as unknown as Parameters<typeof Lead.bulkWrite>[0]
         );
       }
-      return summarize(ids.length, changes.length, current.length, moving.length - changes.length);
+      return summarize(ids.length, changes.length, current.length, {
+        needsValue: moving.length - changes.length,
+      });
     }
 
     case "owner": {
@@ -180,6 +186,21 @@ export async function POST(request: NextRequest) {
       return summarize(ids.length, res.modifiedCount, res.matchedCount);
     }
 
+    case "messageSent": {
+      if (typeof operation.sent !== "boolean") {
+        return NextResponse.json({ error: "sent must be true or false" }, { status: 400 });
+      }
+      const { matched, changed } = await markMessageSent("leads", scope, operation.sent, user);
+      return summarize(ids.length, changed, matched, { unchanged: matched - changed });
+    }
+
+    case "spam": {
+      if (typeof operation.spam !== "boolean") {
+        return NextResponse.json({ error: "spam must be true or false" }, { status: 400 });
+      }
+      return setSpam(user.id, ids.length, scope, operation.spam);
+    }
+
     case "delete": {
       const denied = await requirePermission(user, "leads.delete");
       if (denied) return denied;
@@ -205,15 +226,91 @@ export async function POST(request: NextRequest) {
 }
 
 /**
+ * "Mark as spam" / "Not spam" for a selection, by the same rules as one lead
+ * (app/api/leads/[id]/spam): a customer's lead is never spam, and each lead's
+ * timeline says what changed.
+ */
+async function setSpam(
+  userId: string,
+  requested: number,
+  scope: Record<string, unknown>,
+  spam: boolean
+) {
+  const found = await Lead.find(scope, "name isSpam spamReasons source owner").lean();
+  const different = found.filter((l) => !!l.isSpam !== spam);
+  const converted = new Set(spam ? (await convertedLeadIds()).map(String) : []);
+  const moving = different.filter((l) => !converted.has(String(l._id)));
+  const now = new Date();
+
+  if (moving.length) {
+    // Cast for the same reason as the stage change above.
+    await Lead.bulkWrite(
+      moving.map((l) => ({
+        updateOne: {
+          filter: { _id: l._id, ...(spam ? NOT_SPAM : ONLY_SPAM) },
+          update: {
+            $set: { isSpam: spam, ...(spam ? {} : { spamReasons: [] }) },
+            ...(spam ? { $addToSet: { spamReasons: "manual" } } : {}),
+            $push: {
+              activityLog: {
+                type: "note",
+                text: spam ? MARKED_SPAM_TEXT : notSpamText(l.spamReasons),
+                date: now,
+                by: userId,
+              },
+            },
+          },
+        },
+      })) as unknown as Parameters<typeof Lead.bulkWrite>[0]
+    );
+  }
+
+  // Flagged website enquiries never told anyone they had arrived. One notice
+  // for the batch, after the write, and never a reason for it to fail.
+  const restored = spam ? [] : moving.filter((l) => l.source === "Website" && !l.owner);
+  if (restored.length) {
+    try {
+      const one = restored.length === 1;
+      await createNotifications(await adminIds(), {
+        type: "lead_from_website",
+        title: one ? "Website enquiry restored from spam" : `${restored.length} website enquiries restored from spam`,
+        body: one ? restored[0].name : "They have no owner yet.",
+        link: one ? `/leads?lead=${restored[0]._id}` : "/leads?owner=unassigned",
+        createdBy: userId,
+      });
+    } catch (err) {
+      console.error("[spam] leads restored but notifying failed:", err);
+    }
+  }
+
+  return summarize(requested, moving.length, found.length, {
+    unchanged: found.length - different.length,
+    converted: different.length - moving.length,
+  });
+}
+
+/**
  * `matched` is what the caller was allowed to touch; anything short of the
  * requested count was filtered out by scope, not silently dropped.
  */
-function summarize(requested: number, changed: number, matched: number, needsValue = 0) {
+function summarize(
+  requested: number,
+  changed: number,
+  matched: number,
+  extra: {
+    /** Not moved to Won because the lead has no final deal value. */
+    needsValue?: number;
+    /** Already as asked, so left alone. */
+    unchanged?: number;
+    /** Not marked as spam because the lead is a customer. */
+    converted?: number;
+  } = {}
+) {
   return NextResponse.json({
     requested,
     changed,
     skipped: requested - matched,
-    /** Not moved to Won because the lead has no final deal value. */
-    needsValue,
+    needsValue: 0,
+    ...extra,
   });
 }

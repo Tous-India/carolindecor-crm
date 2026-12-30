@@ -1,3 +1,4 @@
+import { DEFAULT_LISTS } from "@/lib/lists";
 import { readLeadRows, planLeads, type ExistingRecord } from "@/lib/trackerImport";
 import { trackerWorkbook, utc, type FakeLead } from "../tests/trackerWorkbook";
 import { check, mobile, RUN, runChecks } from "./verifyHarness";
@@ -33,7 +34,7 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
   const existing = async (): Promise<ExistingRecord[]> =>
     (await Lead.find({ $or: [{ phoneNormalized: { $in: phones } }, { _id: { $in: created.leads } }] }, "phoneNormalized sheetKey").lean()).map((l) => ({ kind: "lead", ...l }));
 
-  const first = planLeads(rows, await existing(), []);
+  const first = planLeads(rows, await existing(), [], DEFAULT_LISTS);
   check("first run: five to create, one to decide", first.map((p) => p.outcome).join() === "create,create,decide,create,create,create", first);
 
   const by = new Types.ObjectId();
@@ -64,7 +65,7 @@ void runChecks("verify phase 2, tracking sheet (writes ZZ TEST data, cleans up b
   const bare = await Lead.collection.find({ _id: { $in: created.leads.slice(3).map((id) => new Types.ObjectId(id)) } }).toArray();
   check("no mobile: both saved, with neither phone field stored", bare.length === 2 && bare.every((l) => !("phone" in l) && !("phoneNormalized" in l)), bare);
 
-  const again = planLeads(rows, await existing(), []);
+  const again = planLeads(rows, await existing(), [], DEFAULT_LISTS);
   check("second run creates nothing", again.map((p) => p.outcome).join() === "already imported,already imported,decide,already imported,already imported,already imported", again);
 
   await Lead.init();

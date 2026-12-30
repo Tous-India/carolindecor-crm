@@ -124,15 +124,13 @@ export default function TeamPage() {
   }
 
   function actionsFor(member: TeamMember): RowAction[] {
-    // Your own row offers nothing: every action here is something you either
-    // can't do to yourself (remove, deactivate, reset password) or should do
-    // in Settings instead.
-    if (member._id === session?.user?.id) return [];
-
     const items: RowAction[] = [];
     if (can("team.edit_role")) {
       items.push({ key: "edit", label: "Edit details", icon: Pencil, onSelect: () => setEditing(member) });
     }
+    // Your own row offers only that, for the sign-in email. The rest is
+    // something you can't do to yourself, or do in Settings.
+    if (member._id === session?.user?.id) return can("permissions.manage") ? items : [];
     if (can("permissions.manage")) {
       items.push({
         key: "perms",

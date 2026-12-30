@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_LISTS } from "@/lib/lists";
 import {
   indiaDay,
   overpaymentBy,
@@ -118,7 +119,7 @@ describe("reading requests", () => {
   });
   const good = { stage: "Booking", amount: "70,000", receivedOn: "2026-12-01", mode: "UPI", reference: " R1 " };
   it("reads a payment", () => {
-    const r = parsePayment(good);
+    const r = parsePayment(good, DEFAULT_LISTS);
     expect(r).toMatchObject({ ok: true, value: { amount: 70000, reference: "R1", note: "" } });
     if (r.ok) {
       expect(samePayment({ ...r.value }, r.value)).toBe(true);
@@ -127,19 +128,19 @@ describe("reading requests", () => {
   });
   it("refuses a payment that is not one", () => {
     for (const bad of [{ amount: 0 }, { amount: -5 }, { amount: "" }, { amount: "1.005" }, { stage: "Deposit" }, { mode: "" }, { receivedOn: "" }, { receivedOn: "2099-01-01" }])
-      expect(parsePayment({ ...good, ...bad }).ok).toBe(false);
+      expect(parsePayment({ ...good, ...bad }, DEFAULT_LISTS).ok).toBe(false);
   });
   it("assumes no specification, and needs a name for Other", () => {
-    expect(parseSpecs([{ part: "Loft", option: "" }])).toEqual({ ok: true, value: [] });
-    expect(parseSpecs([{ part: "Shelf", option: "Other" }]).ok).toBe(false);
-    expect(parseSpecs([{ part: "Shelf", option: "HDHMR" }, { part: "Base Box", option: "Other", other: "Ply" }])).toEqual({
+    expect(parseSpecs([{ part: "Loft", option: "" }], DEFAULT_LISTS)).toEqual({ ok: true, value: [] });
+    expect(parseSpecs([{ part: "Shelf", option: "Other" }], DEFAULT_LISTS).ok).toBe(false);
+    expect(parseSpecs([{ part: "Shelf", option: "HDHMR" }, { part: "Base Box", option: "Other", other: "Ply" }], DEFAULT_LISTS)).toEqual({
       ok: true,
       value: [{ part: "Base Box", option: "Other", other: "Ply" }, { part: "Shelf", option: "HDHMR" }],
     });
   });
   it("returns only the project fields that were sent", () => {
-    expect(parseProjectFields({ status: "Design" })).toEqual({ ok: true, value: { status: "Design" } });
-    expect(parseProjectFields({ amount: "" }).ok).toBe(false);
+    expect(parseProjectFields({ status: "Design" }, DEFAULT_LISTS)).toEqual({ ok: true, value: { status: "Design" } });
+    expect(parseProjectFields({ amount: "" }, DEFAULT_LISTS).ok).toBe(false);
   });
 });
 

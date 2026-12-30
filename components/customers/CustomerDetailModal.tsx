@@ -628,6 +628,10 @@ export function CustomerDetailModal({
 
                       <ActivityTimeline
                         entries={customer.activityLog}
+                        url={`/api/customers/${customer._id}/activity`}
+                        owner={customer.owner}
+                        editAnyKey="customers.edit_any"
+                        onChanged={({ activityLog }) => setCustomer((c) => (c ? { ...c, activityLog } : c))}
                         note={note}
                         onNoteChange={setNote}
                         onSubmitNote={handleAddNote}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getLists } from "@/lib/settings.server";
 import { Project } from "@/models/Project";
 import { Payment } from "@/models/Payment";
 import { getSessionUser, requireRecordOwnership } from "@/lib/session";
@@ -58,7 +59,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (notMine) return notMine;
 
   const body = await request.json().catch(() => ({}));
-  const parsed = parseProjectFields(body);
+  const parsed = parseProjectFields(body, await getLists(), found.project);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { completedDate, ...fields } = parsed.value;
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";

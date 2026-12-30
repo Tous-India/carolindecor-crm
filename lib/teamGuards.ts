@@ -77,3 +77,24 @@ export async function assertPermissionsManageSurvives({
 
   return null;
 }
+
+/**
+ * The same promise for the Admin ROLE. The Team page, the website enquiries
+ * and the alerts to admins all look for it, so holding permissions.manage
+ * under another role isn't enough.
+ *
+ * Call before an active admin stops being one: a role change, deactivation or
+ * removal. Returns null when another active admin is left.
+ */
+export async function assertAdminRoleSurvives(
+  target: { _id: unknown; role?: string | null; status?: string | null },
+  action: string
+): Promise<GuardFailure | null> {
+  if (target.role !== "admin" || target.status !== "active") return null;
+  const others = await User.countDocuments({ _id: { $ne: target._id }, role: "admin", status: "active" });
+  if (others > 0) return null;
+  return {
+    error: `This is the only active Admin. Make someone else an Admin before you ${action} this one.`,
+    status: 400,
+  };
+}

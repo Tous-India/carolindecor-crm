@@ -39,6 +39,10 @@ export type ActivityEntry = {
   /** Present only on call entries. */
   outcome?: CallOutcome | null;
   durationMinutes?: number | null;
+  /** Typed by a person. Missing on entries older than the field. */
+  manual?: boolean;
+  editedAt?: string;
+  editedByName?: string;
 };
 
 /** Site, referral and value fields a lead and a customer share. */
@@ -169,6 +173,10 @@ export type PaymentClient = {
   cancelledAt?: string | null;
   cancelledByName?: string;
   cancelReason?: string;
+  /** Missing on a payment never edited, which counts as 0. */
+  revision?: number;
+  editedAt?: string;
+  editedByName?: string;
   createdAt: string;
 };
 

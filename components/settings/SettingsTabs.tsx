@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { KeyRound, Mail, ShieldCheck, UserRound, SlidersHorizontal } from "lucide-react";
+import { Briefcase, KeyRound, ListChecks, Mail, ShieldCheck, UserRound, SlidersHorizontal } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ProfileSection } from "@/components/settings/ProfileSection";
 import { PasswordSection } from "@/components/settings/PasswordSection";
 import { TwoFactorSection } from "@/components/settings/TwoFactorSection";
 import { EmailPreferencesSection } from "@/components/settings/EmailPreferencesSection";
+import { BusinessSection } from "@/components/settings/BusinessSection";
+import { ListsSection } from "@/components/settings/ListsSection";
 import { PermissionsSection } from "@/components/settings/PermissionsSection";
 import type { Role } from "@/lib/constants";
 import { DEFAULT_EMAIL_PREFERENCES, type EmailPreferences } from "@/lib/emailPreferences";
@@ -26,8 +28,13 @@ const TABS = [
   { id: "password", label: "Password", icon: KeyRound },
   { id: "2fa", label: "Two-Factor Authentication", shortLabel: "Two-Factor", icon: ShieldCheck },
   { id: "email", label: "Email Preferences", shortLabel: "Email", icon: Mail },
+  { id: "lists", label: "Lists", icon: ListChecks },
+  { id: "business", label: "Business", icon: Briefcase },
   { id: "permissions", label: "Role templates", icon: SlidersHorizontal },
 ] as const;
+
+/** Shown only to someone who holds permissions.manage. */
+const ADMIN_TABS: readonly string[] = ["lists", "business", "permissions"];
 
 type TabId = (typeof TABS)[number]["id"];
 
@@ -66,7 +73,7 @@ export function SettingsTabs({
   canManagePermissions,
   initialTab,
 }: {
-  /** Resolved server-side; the tab is hidden AND the section is guarded. */
+  /** Resolved server-side; the Admin tabs are hidden AND guarded. */
   canManagePermissions: boolean;
   initialTab: TabId;
 }) {
@@ -78,7 +85,7 @@ export function SettingsTabs({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const visibleTabs = TABS.filter(
-    (t) => t.id !== "permissions" || canManagePermissions
+    (t) => !ADMIN_TABS.includes(t.id) || canManagePermissions
   );
 
   const param = searchParams.get("tab");
@@ -196,6 +203,9 @@ export function SettingsTabs({
                   }
                 />
               )}
+
+              {active === "lists" && canManagePermissions && <ListsSection />}
+              {active === "business" && canManagePermissions && <BusinessSection />}
 
               {/* Rendered only when the server said so. The matrix API
                   enforces permissions.manage independently, so a forced

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
 import { hasPhone, parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
+import { parseInterestedIn } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
 import { getSessionUser } from "@/lib/session";
@@ -71,11 +73,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: clientType.error }, { status: 400 });
   }
 
-  const source = parseLeadSource(body.source);
+  const lists = await getLists();
+  const source = parseLeadSource(body.source, lists);
   if (!source.ok) return NextResponse.json({ error: source.error }, { status: 400 });
 
-  const site = parseSiteFields(body);
+  const site = parseSiteFields(body, lists);
   if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+  const interested = parseInterestedIn(body.interestedIn, lists);
+  if (!interested.ok) return NextResponse.json({ error: interested.error }, { status: 400 });
   const enquiryDate = parsePastDay(body.enquiryDate, "Enquiry date");
   if (!enquiryDate.ok) return NextResponse.json({ error: enquiryDate.error }, { status: 400 });
 
@@ -104,7 +109,7 @@ export async function POST(request: NextRequest) {
     phone: body.phone,
     email: body.email,
     clientType: clientType.value,
-    interestedIn: body.interestedIn ?? [],
+    interestedIn: interested.value,
     ...site.value,
     source: source.value,
     stage: "New",

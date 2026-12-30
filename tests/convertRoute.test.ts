@@ -11,6 +11,7 @@ let lead: InstanceType<typeof Lead> | null = null;
 
 vi.mock("@/lib/db", () => ({ connectDB: async () => {} }));
 vi.mock("@/lib/notifications", () => ({ adminIds: async () => [], createNotifications: async () => {} }));
+vi.mock("@/lib/settings.server", async () => ({ getLists: async () => (await import("@/lib/lists")).DEFAULT_LISTS }));
 vi.mock("@/lib/permissions.server", () => ({ requirePermission: async () => null, hasPermission: async () => true }));
 vi.mock("@/lib/session", () => ({
   getSessionUser: async () => ({ id: userId, role: "admin" }),

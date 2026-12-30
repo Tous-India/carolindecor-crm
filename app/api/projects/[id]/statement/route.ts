@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getBusinessSettings } from "@/lib/settings.server";
 import { Payment } from "@/models/Payment";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
@@ -27,15 +28,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { project, customer } = found;
   const payments = await Payment.find({ project: project._id }, "stage amount cancelledAt").lean();
   const today = todayInIndia();
+  const { company } = await getBusinessSettings();
   const pdf = await renderStatement(
-    buildStatement(project.toObject(), customer.toObject(), summarisePayments(project, payments, today), today)
+    buildStatement(project.toObject(), customer.toObject(), summarisePayments(project, payments, today), today, company)
   );
 
   const kind = request.nextUrl.searchParams.get("download") ? "attachment" : "inline";
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `${kind}; filename="${statementFilename(customer.name, today)}"`,
+      "Content-Disposition": `${kind}; filename="${statementFilename(customer.name, today, company)}"`,
       "Cache-Control": "private, no-store",
     },
   });

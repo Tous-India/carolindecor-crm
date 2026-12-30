@@ -1,4 +1,5 @@
 import type { PaymentSummary } from "@/lib/payments";
+import type { Company } from "@/lib/businessSettings";
 import { formatCurrency } from "@/lib/format";
 import { formatDateUTC } from "@/lib/formatDate";
 import { cityLabel, sectorLabel } from "@/lib/recordFields";
@@ -33,10 +34,12 @@ export function buildStatement(
   project: StatementProject,
   customer: StatementCustomer,
   summary: PaymentSummary,
-  date: Date
+  date: Date,
+  company: Company
 ) {
   const next = summary.nextDue;
   return {
+    company,
     date: formatDateUTC(date),
     client: [
       ["Client name", customer.name],
@@ -83,10 +86,15 @@ export function buildStatement(
 export type Statement = ReturnType<typeof buildStatement>;
 
 /** The message typed into the chat. The PDF is attached by hand: there is no link to it. */
-export function statementMessage(project: { type: string }, customer: { name: string }, summary: PaymentSummary) {
+export function statementMessage(
+  project: { type: string },
+  customer: { name: string },
+  summary: PaymentSummary,
+  company: Company
+) {
   const next = summary.nextDue;
   return [
-    `Hello ${customer.name}, here is your Carol InDecor payment summary for your ${project.type}.`,
+    `Hello ${customer.name}, here is your ${company.name} payment summary for your ${project.type}.`,
     `Contract value: ${formatCurrency(summary.contractValue)}`,
     `Received: ${formatCurrency(summary.received)}`,
     summary.balance < 0
@@ -97,17 +105,18 @@ export function statementMessage(project: { type: string }, customer: { name: st
           `Next payment: ${formatCurrency(next.amount)} for ${next.stage}${next.dueDate ? `, due ${formatDateUTC(next.dueDate)}` : ""}`,
         ]
       : []),
-    "Thank you for choosing Carol InDecor.",
+    ...(company.thanks ? [company.thanks] : []),
   ].join("\n");
 }
 
 /** "Carol-InDecor-statement-Asha-Verma-2026-12-26.pdf": letters every system accepts. */
-export function statementFilename(name: string, date: Date) {
-  const safe = name
-    .normalize("NFKD")
-    .replace(/[^A-Za-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
-  return `Carol-InDecor-statement-${safe ? `${safe}-` : ""}${date.toISOString().slice(0, 10)}.pdf`;
+export function statementFilename(name: string, date: Date, company: Company) {
+  const safe = (text: string) =>
+    text
+      .normalize("NFKD")
+      .replace(/[^A-Za-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40)
+      .replace(/-+$/, "");
+  return `${[safe(company.name), "statement", safe(name)].filter(Boolean).join("-")}-${date.toISOString().slice(0, 10)}.pdf`;
 }

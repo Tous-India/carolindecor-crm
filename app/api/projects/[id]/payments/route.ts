@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getLists } from "@/lib/settings.server";
 import { AuditLog } from "@/models/AuditLog";
 import { Payment } from "@/models/Payment";
 import { User } from "@/models/User";
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (notMine) return notMine;
 
   const body = await request.json().catch(() => ({}));
-  const parsed = parsePayment(body);
+  const parsed = parsePayment(body, await getLists());
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const input = parsed.value;
   const key = typeof body.idempotencyKey === "string" ? body.idempotencyKey : "";

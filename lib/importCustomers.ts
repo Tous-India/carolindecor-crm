@@ -1,8 +1,9 @@
 import "server-only";
 import { CLIENT_TYPES } from "@/lib/constants";
+import type { Lists } from "@/lib/lists";
 import { clean, listOptions, pick, type RowError } from "@/lib/spreadsheet";
 import type { SiteFieldValues } from "@/lib/recordFields";
-import { readSiteColumns, SITE_HEADERS, SITE_TEMPLATE_EXAMPLE } from "@/lib/siteColumns";
+import { readSiteColumns, SITE_HEADERS, siteTemplateExample } from "@/lib/siteColumns";
 
 /**
  * Validation for the customer importer.
@@ -38,7 +39,7 @@ export type ParsedCustomerRow = SiteFieldValues & {
   ownerEmail?: string;
 };
 
-export function validateCustomerRows(raw: Record<string, unknown>[]): {
+export function validateCustomerRows(raw: Record<string, unknown>[], lists: Lists): {
   valid: ParsedCustomerRow[];
   errors: RowError[];
 } {
@@ -62,7 +63,7 @@ export function validateCustomerRows(raw: Record<string, unknown>[]): {
       });
     }
 
-    const site = readSiteColumns(r);
+    const site = readSiteColumns(r, lists);
     if (!site.ok) return errors.push({ row, message: site.error });
 
     valid.push({
@@ -80,11 +81,11 @@ export function validateCustomerRows(raw: Record<string, unknown>[]): {
 }
 
 /** One example row for the downloadable template. */
-export const CUSTOMER_TEMPLATE_EXAMPLE: Record<string, string> = {
+export const customerTemplateExample = (lists: Lists): Record<string, string> => ({
   Name: "Anita Desai",
   Phone: "9876543210",
   Email: "anita@example.com",
   "Client Type": CLIENT_TYPES[0],
   Owner: "",
-  ...SITE_TEMPLATE_EXAMPLE,
-};
+  ...siteTemplateExample(lists),
+});

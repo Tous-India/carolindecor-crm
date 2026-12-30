@@ -26,6 +26,7 @@ declare module "next-auth" {
     id: string;
     role: Role;
     mustChangePassword: boolean;
+    sessionVersion: number;
   }
 }
 
@@ -38,6 +39,8 @@ declare module "next-auth/jwt" {
     id?: string;
     role?: Role;
     mustChangePassword?: boolean;
+    /** See User.sessionVersion. */
+    sessionVersion?: number;
     permissions?: PermissionKey[];
   }
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getLists } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
 import { getSessionUser, leadScopeFilter, requireRecordOwnership } from "@/lib/session";
@@ -54,6 +55,7 @@ export async function POST(
       next: "Won",
       given: body && typeof body === "object" ? body : {},
       stored: { finalDealValue: lead.finalDealValue },
+      lists: await getLists(),
     });
     if (!check.ok) {
       return NextResponse.json({ error: check.error, needs: check.needs }, { status: 400 });

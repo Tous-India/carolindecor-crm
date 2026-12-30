@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
 import { moneyChangeNotes, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
+import { parseInterestedIn } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
 import { ServiceRequest } from "@/models/ServiceRequest";
@@ -69,8 +71,15 @@ export async function PATCH(
     body.clientType = clientType.value;
   }
 
-  const site = parseSiteFields(body, customer);
+  const lists = await getLists();
+  const site = parseSiteFields(body, lists, customer);
   if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+
+  if ("interestedIn" in body) {
+    const interested = parseInterestedIn(body.interestedIn, lists, { stored: customer.interestedIn });
+    if (!interested.ok) return NextResponse.json({ error: interested.error }, { status: 400 });
+    body.interestedIn = interested.value;
+  }
 
   // Only when the number changes — see the matching block in the lead route.
   // The lead this customer came from shares its number, so it's excluded.

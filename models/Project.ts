@@ -1,20 +1,19 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
 import {
   PAYMENT_STAGES,
-  PROJECT_TYPES,
-  PROJECT_MATERIALS,
   PROJECT_STATUSES,
-  SPEC_OPTIONS,
   SPEC_PARTS,
 } from "@/lib/constants";
 
 const ProjectSchema = new Schema(
   {
     customer: { type: Schema.Types.ObjectId, ref: "Customer", required: true, index: true },
-    type: { type: String, enum: PROJECT_TYPES, required: true },
+    // No enum on type, material and specs.option: Admin edits those lists
+    // (lib/lists), and parseProjectFields checks against them.
+    type: { type: String, required: true },
     // Nullable — the steel grade is usually not settled until quotation, so a
     // project can legitimately exist without one for a while.
-    material: { type: String, enum: PROJECT_MATERIALS, default: null },
+    material: { type: String, default: null },
     /** The contract value. */
     amount: { type: Number, required: true },
     /** What was sold, in words: "L-shaped kitchen with loft". */
@@ -25,7 +24,7 @@ const ProjectSchema = new Schema(
         {
           _id: false,
           part: { type: String, enum: SPEC_PARTS, required: true },
-          option: { type: String, enum: SPEC_OPTIONS, required: true },
+          option: { type: String, required: true },
           other: { type: String, trim: true },
         },
       ],

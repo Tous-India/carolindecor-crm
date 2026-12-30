@@ -5,7 +5,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SelectField, toOptions } from "@/components/SelectField";
-import { LOST_REASONS, LOST_REASON_OTHER, type Stage } from "@/lib/constants";
+import { useLists } from "@/components/providers/SettingsProvider";
+import { formValues } from "@/lib/lists";
+import { LOST_REASON_OTHER, type Stage } from "@/lib/constants";
 import { checkStageChange } from "@/lib/leadStage";
 import { MODAL_SHEET } from "@/lib/modalCard";
 
@@ -39,6 +41,7 @@ export function LostFields({
   required?: boolean;
   onChange: (patch: { lostReason?: string; lostNote?: string }) => void;
 }) {
+  const lists = useLists();
   const noteRequired = reason === LOST_REASON_OTHER;
   return (
     <>
@@ -53,7 +56,7 @@ export function LostFields({
             value={reason}
             onValueChange={(lostReason) => onChange({ lostReason })}
             placeholder="Select a reason"
-            options={toOptions(LOST_REASONS)}
+            options={toOptions(formValues(lists, "lostReason", reason))}
             triggerClassName="h-10"
           />
         </div>
@@ -87,6 +90,7 @@ export function LostFields({
  * (lib/leadStage), so the two can't disagree about what is missing.
  */
 export function StageOutcomeProvider({ children }: { children: React.ReactNode }) {
+  const lists = useLists();
   const [request, setRequest] = useState<Request | null>(null);
   const [form, setForm] = useState({ finalDealValue: "", lostReason: "", lostNote: "" });
   const [error, setError] = useState<string | null>(null);
@@ -117,7 +121,7 @@ export function StageOutcomeProvider({ children }: { children: React.ReactNode }
       request.stage === "Won"
         ? { finalDealValue: form.finalDealValue }
         : { lostReason: form.lostReason, lostNote: form.lostNote };
-    const check = checkStageChange({ previous: null, next: request.stage, given });
+    const check = checkStageChange({ previous: null, next: request.stage, given, lists });
     if (!check.ok) {
       setError(check.error);
       return;

@@ -4,7 +4,7 @@ import {
   type PaymentStage,
 } from "@/lib/constants";
 import { parseDay, parsePastDay, parseMoney, parseChoice, type FieldResult } from "@/lib/recordFields";
-import { PAYMENT_MODES, type PaymentMode } from "@/lib/constants";
+import { parseListChoice, type Lists } from "@/lib/lists";
 
 /**
  * Every payment calculation in the app.
@@ -68,7 +68,11 @@ export function indiaDay(instant: Date | string): Date {
   return new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()));
 }
 
-/** A project's own plan, or the standard 30/40/25/5 for one that never set it. */
+/**
+ * A project's own plan, or the standard 30/40/25/5 for one that never set it.
+ * Fixed on purpose: the default in Settings → Business is for new projects,
+ * which save it, and must not move the stages of an old one.
+ */
 export function stagePlanOf(plan?: readonly StagePlanRow[] | null): StagePlanRow[] {
   return PAYMENT_STAGES.map((stage) => {
     const row = plan?.length ? plan.find((r) => r.stage === stage) : undefined;
@@ -204,12 +208,17 @@ export type PaymentInput = {
   stage: PaymentStage;
   amount: number;
   receivedOn: Date;
-  mode: PaymentMode;
+  mode: string;
   reference: string;
   note: string;
 };
 
-export function parsePayment(body: Record<string, unknown>): FieldResult<PaymentInput> {
+/** `stored` is the saved payment on an edit: it may keep a mode since hidden. */
+export function parsePayment(
+  body: Record<string, unknown>,
+  lists: Lists,
+  stored: { mode?: string | null } = {}
+): FieldResult<PaymentInput> {
   const stage = parseChoice(body.stage, PAYMENT_STAGES, "Stage");
   if (!stage.ok) return stage;
   if (!stage.value) return { ok: false, error: "Choose the stage this payment is for." };
@@ -219,7 +228,7 @@ export function parsePayment(body: Record<string, unknown>): FieldResult<Payment
   const receivedOn = parsePastDay(body.receivedOn, "Date received");
   if (!receivedOn.ok) return receivedOn;
   if (!receivedOn.value) return { ok: false, error: "Enter the date received." };
-  const mode = parseChoice(body.mode, PAYMENT_MODES, "Mode");
+  const mode = parseListChoice(body.mode, lists, "paymentMode", "Mode", { stored: stored.mode });
   if (!mode.ok) return mode;
   if (!mode.value) return { ok: false, error: "Choose how it was paid." };
   const reference = typeof body.reference === "string" ? body.reference.trim() : "";
@@ -246,4 +255,24 @@ export function samePayment(
     !!saved.receivedOn &&
     new Date(saved.receivedOn).getTime() === input.receivedOn.getTime()
   );
+}
+
+/** What an edit changed on a payment, for the project's history. Empty when nothing did. */
+export function paymentChanges(
+  before: { [K in keyof PaymentInput]?: PaymentInput[K] | null },
+  after: PaymentInput
+): string[] {
+  const money = (n?: number | null) => `₹${(n ?? 0).toLocaleString("en-IN")}`;
+  const day = (d?: Date | null) =>
+    d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "blank";
+  const text = (t?: string | null) => (t ? `"${t}"` : "blank");
+  const rows: [string, string, string][] = [
+    ["Stage", before.stage ?? "blank", after.stage],
+    ["Amount", money(before.amount), money(after.amount)],
+    ["Date received", day(before.receivedOn), day(after.receivedOn)],
+    ["Mode", before.mode ?? "blank", after.mode],
+    ["Reference", text(before.reference), text(after.reference)],
+    ["Note", text(before.note), text(after.note)],
+  ];
+  return rows.filter(([, a, b]) => a !== b).map(([label, a, b]) => `${label} changed from ${a} to ${b}`);
 }

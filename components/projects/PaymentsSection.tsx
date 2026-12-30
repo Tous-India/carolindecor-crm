@@ -6,7 +6,8 @@ import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { statementMessage } from "@/lib/statement";
 import { LoadError } from "@/components/LoadError";
 import { Skeleton } from "@/components/Skeleton";
-import { CancelPaymentDialog, RecordPaymentDialog } from "@/components/projects/PaymentDialogs";
+import { useSettings } from "@/components/providers/SettingsProvider";
+import { CancelPaymentDialog, EditPaymentDialog, RecordPaymentDialog } from "@/components/projects/PaymentDialogs";
 import { useCachedResource } from "@/lib/useCachedResource";
 import { fetchJson } from "@/lib/fetchJson";
 import { formatCurrency } from "@/lib/format";
@@ -66,6 +67,8 @@ export function PaymentsSection({
   // A payment here, or an edit to the contract value above.
   useEffect(() => onProjectChanged(refresh), [refresh]);
   const [recording, setRecording] = useState(false);
+  const [editing, setEditing] = useState<PaymentClient | null>(null);
+  const { company } = useSettings();
   const [cancelling, setCancelling] = useState<PaymentClient | null>(null);
 
   if (loadFailed) return <LoadError what="payments" onRetry={refresh} />;
@@ -144,7 +147,7 @@ export function PaymentsSection({
           kind="customers"
           record={customer}
           label="WhatsApp summary"
-          text={statementMessage({ type: projectType }, customer, summary)}
+          text={statementMessage({ type: projectType }, customer, summary, company)}
         />
         <p className="w-full text-xs text-ink-secondary">
           WhatsApp opens with the summary typed in. Attach the downloaded PDF there yourself.
@@ -210,6 +213,11 @@ export function PaymentsSection({
                     {p.reference && ` · Ref ${p.reference}`}
                     {p.note && ` · ${p.note}`} · Entered by {p.enteredByName}
                   </p>
+                  {p.editedAt && (
+                    <p className="break-words text-xs text-ink-secondary">
+                      Edited by {p.editedByName}, {formatDateTime(p.editedAt)}
+                    </p>
+                  )}
                   {p.cancelledAt && (
                     <p className="break-words text-xs text-danger">
                       Cancelled {formatDate(p.cancelledAt)} by {p.cancelledByName}: {p.cancelReason}
@@ -217,13 +225,22 @@ export function PaymentsSection({
                   )}
                 </div>
                 {canRecord && !p.cancelledAt && (
-                  <button
-                    type="button"
-                    onClick={() => setCancelling(p)}
-                    className="shrink-0 rounded-brand px-2 py-1 text-xs font-medium text-danger hover:bg-danger/10"
-                  >
-                    Cancel
-                  </button>
+                  <div className="flex shrink-0 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(p)}
+                      className="rounded-brand px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCancelling(p)}
+                      className="rounded-brand px-2 py-1 text-xs font-medium text-danger hover:bg-danger/10"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 )}
               </li>
             ))}
@@ -254,6 +271,12 @@ export function PaymentsSection({
         projectId={projectId}
         summary={summary}
         onClose={() => setRecording(false)}
+        onSaved={saved}
+      />
+      <EditPaymentDialog
+        payment={editing}
+        projectId={projectId}
+        onClose={() => setEditing(null)}
         onSaved={saved}
       />
       <CancelPaymentDialog

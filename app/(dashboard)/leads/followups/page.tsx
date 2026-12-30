@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { LeadDetailModal } from "@/components/leads/LeadDetailModal";
 import { RecordDeepLink } from "@/components/RecordDeepLink";
 import { FilterDeepLink } from "@/components/FilterDeepLink";
-import { STUCK_AFTER_DAYS } from "@/lib/attention";
+import { useSettings } from "@/components/providers/SettingsProvider";
 import { setMessageSent } from "@/components/MessageSent";
 import { LeadsTable } from "@/components/leads/LeadsTable";
 import { AddLeadModal } from "@/components/leads/AddLeadModal";
@@ -41,6 +41,7 @@ type FollowUpPayload = {
 const EMPTY_PAYLOAD: FollowUpPayload = { leads: [], counts: null };
 
 export default function FollowUpsPage() {
+  const { stuckDays } = useSettings();
   const { can } = usePermissions();
 
   const confirm = useConfirm();
@@ -197,7 +198,7 @@ export default function FollowUpsPage() {
       {(window === "stuck" || window === "nodate") && (
         <p className="text-sm text-ink-secondary">
           {window === "stuck"
-            ? `Open leads not contacted or updated for more than ${STUCK_AFTER_DAYS} days, longest wait first.`
+            ? `Open leads not contacted or updated for more than ${stuckDays} ${stuckDays === 1 ? "day" : "days"}, longest wait first.`
             : "Open leads with no follow-up date."}
         </p>
       )}

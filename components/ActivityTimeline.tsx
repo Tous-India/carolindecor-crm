@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { useSession } from "next-auth/react";
 import { Phone } from "lucide-react";
-import { ActivityEntryRow } from "@/components/ActivityEntryRow";
-import type { ActivityEntry } from "@/lib/types";
+import { usePermissions } from "@/components/permissions/PermissionsProvider";
+import { isManualEntry } from "@/lib/activityEntries";
+import type { PermissionKey } from "@/lib/permissions";
+import { ActivityEntryRow, type ActivityChange } from "@/components/ActivityEntryRow";
+import type { ActivityEntry, OwnerRef } from "@/lib/types";
 
 /**
  * The record's history, split into Calls and everything else.
@@ -21,9 +25,17 @@ import type { ActivityEntry } from "@/lib/types";
  * Each tab offers the action that belongs to it — a note field on Activity,
  * "Log a call" on Calls — so the primary action always matches what you are
  * looking at.
+ *
+ * Notes and calls can be corrected or deleted: anyone's by Admin, your own by
+ * you. The server decides (lib/activityEdit.server); this only leaves out
+ * buttons that would be refused.
  */
 export function ActivityTimeline({
   entries,
+  url,
+  owner,
+  editAnyKey,
+  onChanged,
   note,
   onNoteChange,
   onSubmitNote,
@@ -32,6 +44,12 @@ export function ActivityTimeline({
   inputClass,
 }: {
   entries: ActivityEntry[];
+  /** The record's activity address, "/api/leads/<id>/activity". */
+  url: string;
+  owner?: OwnerRef | string | null;
+  /** The permission that lets someone change records they don't own. */
+  editAnyKey: PermissionKey;
+  onChanged: (change: ActivityChange) => void;
   note: string;
   onNoteChange: (value: string) => void;
   onSubmitNote: (e: React.FormEvent) => void;
@@ -41,6 +59,13 @@ export function ActivityTimeline({
   /** The host modal's input styling, so the field matches its surroundings. */
   inputClass: string;
 }) {
+  const { can } = usePermissions();
+  const { data: session } = useSession();
+  const isAdmin = can("permissions.manage");
+  const me = session?.user?.id;
+  const canWrite = can(editAnyKey) || (typeof owner === "string" ? owner : owner?._id) === me;
+  const mayChange = (e: ActivityEntry) =>
+    isManualEntry(e) && (isAdmin || (canWrite && e.by === me));
   const [tab, setTab] = useState<"calls" | "activity">("calls");
 
   // Newest first, matching the single list this replaced.
@@ -90,7 +115,14 @@ export function ActivityTimeline({
             {tab === "calls" ? "No calls logged yet." : "No activity yet."}
           </p>
         ) : (
-          shown.map((entry) => <ActivityEntryRow key={entry._id} entry={entry} />)
+          shown.map((entry) => (
+            <ActivityEntryRow
+              key={entry._id}
+              entry={entry}
+              url={mayChange(entry) ? `${url}/${entry._id}` : null}
+              onChanged={onChanged}
+            />
+          ))
         )}
       </ul>
 

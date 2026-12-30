@@ -72,7 +72,7 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   "payments.view":
     "See payments, balances and statements. Without customers.view_all, only for own customers.",
   "payments.manage":
-    "Record and cancel payments, and change a contract value after a payment. Needs View payments too.",
+    "Record, edit and cancel payments, and change a contract value after a payment. Needs View payments too.",
   "service_requests.manage": "Create, update, and delete service requests.",
   "reports.view":
     "Open Reports. Without leads.view_all, the reports cover only the member's own leads.",
@@ -82,7 +82,8 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string> = {
   "team.reassign": "Change who owns a lead or customer.",
   "team.reset_password":
     "Set another member's password. The holder can sign in as that member, so every use is written to the audit log.",
-  "permissions.manage": "Edit role templates and any member's own permissions.",
+  "permissions.manage":
+    "The Admin permission. Edit role templates and any member's permissions, the lists and business settings, members' sign-in emails, and anyone's notes and calls.",
 };
 
 /** Row grouping for the matrix, in display order. */

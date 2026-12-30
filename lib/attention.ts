@@ -1,10 +1,5 @@
 import { NAME_NOT_RECORDED, STAGES } from "@/lib/constants";
 
-/** A lead nobody has touched for longer than this is stuck. */
-export const STUCK_AFTER_DAYS = 7;
-
-const stuckBefore = (now: Date) => new Date(now.getTime() - STUCK_AFTER_DAYS * 86_400_000);
-
 /**
  * Leads still being worked: not Won, not Lost. On Hold counts. Callers add
  * the scope, spam and converted exclusions, as every lead list does.
@@ -12,13 +7,14 @@ const stuckBefore = (now: Date) => new Date(now.getTime() - STUCK_AFTER_DAYS * 8
 export const OPEN_STAGE_FILTER = { stage: { $nin: ["Won", "Lost"] satisfies (typeof STAGES)[number][] } };
 
 /**
- * Open, and neither contacted nor updated for more than seven days.
+ * Open, and neither contacted nor updated for more than `days` days
+ * (Settings → Business; 7 unless changed).
  *
  * Any saved change moves `updatedAt`. Opening a WhatsApp chat doesn't (see
  * lib/whatsappLog): the CRM can't know whether a message was sent.
  */
-export function stuckFilter(now = new Date()) {
-  const before = stuckBefore(now);
+export function stuckFilter(days: number, now = new Date()) {
+  const before = new Date(now.getTime() - days * 86_400_000);
   return {
     ...OPEN_STAGE_FILTER,
     updatedAt: { $lt: before },

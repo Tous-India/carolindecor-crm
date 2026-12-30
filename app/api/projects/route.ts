@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
+import { getSettings } from "@/lib/settings.server";
 import { Project } from "@/models/Project";
 import { Customer } from "@/models/Customer";
 import {
@@ -10,7 +11,7 @@ import {
   requireRecordOwnership,
 } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
-import { PROJECT_STATUSES } from "@/lib/constants";
+import { PAYMENT_STAGES, PROJECT_STATUSES } from "@/lib/constants";
 import { parseProjectFields } from "@/lib/projectFields";
 import { todayInIndia } from "@/lib/payments";
 
@@ -70,7 +71,8 @@ export async function POST(request: NextRequest) {
   // amount and the customer along with it.
   if (!(PROJECT_STATUSES as readonly string[]).includes(body.status)) delete body.status;
 
-  const parsed = parseProjectFields(body);
+  const { lists, business } = await getSettings();
+  const parsed = parseProjectFields(body, lists);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { completedDate, ...fields } = parsed.value;
   if (!mongoose.isValidObjectId(body.customer) || !fields.type || !fields.amount || !fields.projectDate) {
@@ -94,6 +96,11 @@ export async function POST(request: NextRequest) {
   const project = await Project.create({
     customer: customer._id,
     ...fields,
+    // Saved on the project even when nobody typed a schedule, so changing the
+    // default later never moves this project's stages.
+    stagePlan:
+      fields.stagePlan ??
+      PAYMENT_STAGES.map((stage) => ({ stage, percent: business.stagePercents[stage], dueDate: null })),
     completedDate: fields.status === "Completed" ? (completedDate ?? todayInIndia()) : null,
     createdBy: user.id,
   });

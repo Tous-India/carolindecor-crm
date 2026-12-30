@@ -10,16 +10,16 @@ import {
   ModalForm,
   ModalShell,
 } from "@/components/ModalShell";
+import { useSettings } from "@/components/providers/SettingsProvider";
+import type { ClientSettings } from "@/lib/clientSettings";
+import { formValues, visibleValues } from "@/lib/lists";
 import { emitProjectChanged } from "@/lib/projectEvents";
 import { fetchJson } from "@/lib/fetchJson";
 import { stageAmounts, stagePlanOf } from "@/lib/payments";
 import { parseMoney } from "@/lib/recordFields";
 import { formatCurrency } from "@/lib/format";
 import {
-  PROJECT_MATERIALS,
   PROJECT_STATUSES,
-  PROJECT_TYPES,
-  SPEC_OPTIONS,
   SPEC_OTHER,
   SPEC_PARTS,
 } from "@/lib/constants";
@@ -34,10 +34,15 @@ export function todayLocal() {
 
 const day = (value?: string | Date | null) => (value ? new Date(value).toISOString().slice(0, 10) : "");
 
-function formFrom(project?: ProjectClient | null, customerId?: string | null, amount?: number | null) {
+function formFrom(
+  settings: ClientSettings,
+  project?: ProjectClient | null,
+  customerId?: string | null,
+  amount?: number | null
+) {
   return {
     customer: customerId ?? "",
-    type: (project?.type ?? PROJECT_TYPES[0]) as string,
+    type: (project?.type ?? visibleValues(settings.lists, "projectType")[0]) as string,
     material: (project?.material ?? "") as string,
     // "Design" — a project is recorded when the order lands, which is the
     // start of the work rather than the end.
@@ -54,7 +59,8 @@ function formFrom(project?: ProjectClient | null, customerId?: string | null, am
     }),
     stagePlan: stagePlanOf(project?.stagePlan).map((r) => ({
       stage: r.stage,
-      percent: String(r.percent),
+      // A new project starts from Settings → Business.
+      percent: String(project ? r.percent : settings.stagePercents[r.stage]),
       dueDate: day(r.dueDate),
     })),
   };
@@ -96,7 +102,9 @@ function ProjectForm({
   customer,
   project,
 }: Parameters<typeof AddProjectModal>[0]) {
-  const [form, setForm] = useState(() => formFrom(project, customer?._id, customer?.finalDealValue));
+  const settings = useSettings();
+  const { lists } = settings;
+  const [form, setForm] = useState(() => formFrom(settings, project, customer?._id, customer?.finalDealValue));
   const [customers, setCustomers] = useState<CustomerClient[] | null>(null);
   const [customersFailed, setCustomersFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -249,7 +257,7 @@ function ProjectForm({
               ariaLabel="Project type"
               value={form.type}
               onValueChange={(v) => set({ type: v })}
-              options={toOptions(PROJECT_TYPES)}
+              options={toOptions(formValues(lists, "projectType", form.type))}
               triggerClassName="h-10"
             />
           </div>
@@ -261,7 +269,7 @@ function ProjectForm({
               ariaLabel="Steel grade"
               value={form.material}
               onValueChange={(v) => set({ material: v })}
-              options={toOptions(PROJECT_MATERIALS, "Not decided yet")}
+              options={toOptions(formValues(lists, "steelGrade", form.material), "Not decided yet")}
               triggerClassName="h-10"
             />
           </div>
@@ -351,7 +359,7 @@ function ProjectForm({
               ariaLabel={row.part}
               value={row.option}
               onValueChange={(v) => setSpec(i, { option: v })}
-              options={toOptions(SPEC_OPTIONS, "Not decided")}
+              options={toOptions(formValues(lists, "kitchenMaterial", row.option), "Not decided")}
               triggerClassName="h-9"
             />
             {row.option === SPEC_OTHER && (

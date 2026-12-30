@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { getClientSettings } from "@/lib/settings.server";
 import { getUserPermissions } from "@/lib/permissions.server";
 import { AuthSessionProvider } from "@/components/providers/AuthSessionProvider";
+import { SettingsProvider } from "@/components/providers/SettingsProvider";
 import { Sidebar } from "@/components/nav/Sidebar";
 import { MobileNav } from "@/components/nav/MobileNav";
 import { PageTransition } from "@/components/PageTransition";
@@ -20,10 +22,12 @@ export default async function DashboardLayout({
   // permission-gated button are right in the first HTML the browser gets.
   const session = await getServerSession(authOptions);
   if (!session?.user) redirect("/login");
+  const settings = await getClientSettings();
 
   return (
     <AuthSessionProvider session={session}>
       <PermissionsProvider permissions={[...getUserPermissions(session.user)]}>
+        <SettingsProvider initial={settings}>
         <ConfirmDialogProvider>
           <StageOutcomeProvider>
           <NotificationsProvider>
@@ -37,6 +41,7 @@ export default async function DashboardLayout({
           </NotificationsProvider>
           </StageOutcomeProvider>
         </ConfirmDialogProvider>
+        </SettingsProvider>
       </PermissionsProvider>
     </AuthSessionProvider>
   );

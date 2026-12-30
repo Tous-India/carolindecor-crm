@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getBusinessSettings } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { getSessionUser, leadScopeFilter } from "@/lib/session";
 import {
@@ -13,9 +14,9 @@ import { excludeConverted } from "@/lib/convertedLeads";
 import { NOT_SPAM } from "@/lib/spamFilter";
 import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
 
-function rangeToFilter(window: FollowUpWindow) {
+function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
   if (window === "nodate") return NO_FOLLOW_UP_FILTER;
-  if (window === "stuck") return stuckFilter();
+  if (window === "stuck") return stuckFilter(stuckDays);
   const { gte, lt } = followUpRange(window);
   return {
     nextFollowUpDate: {
@@ -63,15 +64,16 @@ export async function GET(request: NextRequest) {
     ...NOT_SPAM,
   });
 
+  const { stuckDays } = await getBusinessSettings();
   const [leads, ...counts] = await Promise.all([
-    Lead.find({ ...base, ...rangeToFilter(window) } as QueryFilter<LeadDoc>)
+    Lead.find({ ...base, ...rangeToFilter(window, stuckDays) } as QueryFilter<LeadDoc>)
       // Hot first, then the page's own ordering within each group.
       // Stuck leads have waited longest at the top.
       .sort(window === "stuck" ? { updatedAt: 1 } : { isHot: -1, nextFollowUpDate: 1 })
       .populate("owner", "name email")
       .lean(),
     ...FOLLOW_UP_WINDOWS.map((w) =>
-      Lead.countDocuments({ ...base, ...rangeToFilter(w) } as QueryFilter<LeadDoc>)
+      Lead.countDocuments({ ...base, ...rangeToFilter(w, stuckDays) } as QueryFilter<LeadDoc>)
     ),
   ]);
 

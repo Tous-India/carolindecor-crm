@@ -5,7 +5,9 @@ import { SelectField, toOptions } from "@/components/SelectField";
 import { RequiredMark } from "@/components/RequiredMark";
 import { MODAL_INPUT, MODAL_LABEL, ModalFooter, ModalForm, ModalShell } from "@/components/ModalShell";
 import { todayLocal } from "@/components/customers/AddProjectModal";
-import { PAYMENT_MODES, PAYMENT_STAGES } from "@/lib/constants";
+import { useLists } from "@/components/providers/SettingsProvider";
+import { formValues } from "@/lib/lists";
+import { PAYMENT_STAGES } from "@/lib/constants";
 import { formatCurrency } from "@/lib/format";
 import { formatDate } from "@/lib/formatDate";
 import type { PaymentSummary } from "@/lib/payments";
@@ -93,6 +95,25 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
         <ModalFooter saving={saving} label={overpayment ? "Record anyway" : "Save payment"} danger={!!overpayment} />
       }
     >
+      <PaymentFields form={form} onChange={set} />
+    </ModalForm>
+  );
+}
+
+type PaymentForm = {
+  stage: string;
+  amount: string;
+  receivedOn: string;
+  mode: string;
+  reference: string;
+  note: string;
+};
+
+/** The same fields for a new payment and for correcting one. */
+function PaymentFields({ form, onChange }: { form: PaymentForm; onChange: (patch: Partial<PaymentForm>) => void }) {
+  const lists = useLists();
+  return (
+    <>
       <div className="grid grid-cols-2 gap-3 [&>div]:min-w-0">
         <div>
           <label className={MODAL_LABEL}>
@@ -103,7 +124,7 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
             <SelectField
               ariaLabel="Stage"
               value={form.stage}
-              onValueChange={(v) => set({ stage: v })}
+              onValueChange={(v) => onChange({ stage: v })}
               options={toOptions(PAYMENT_STAGES)}
               triggerClassName="h-10"
             />
@@ -119,7 +140,7 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
             required
             inputMode="decimal"
             value={form.amount}
-            onChange={(e) => set({ amount: e.target.value })}
+            onChange={(e) => onChange({ amount: e.target.value })}
             className={`${MODAL_INPUT} font-mono`}
           />
         </div>
@@ -134,7 +155,7 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
             type="date"
             max={todayLocal()}
             value={form.receivedOn}
-            onChange={(e) => set({ receivedOn: e.target.value })}
+            onChange={(e) => onChange({ receivedOn: e.target.value })}
             className={`${MODAL_INPUT} font-mono`}
           />
         </div>
@@ -147,9 +168,9 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
             <SelectField
               ariaLabel="Mode"
               value={form.mode}
-              onValueChange={(v) => set({ mode: v })}
+              onValueChange={(v) => onChange({ mode: v })}
               placeholder="Choose"
-              options={toOptions(PAYMENT_MODES)}
+              options={toOptions(formValues(lists, "paymentMode", form.mode))}
               triggerClassName="h-10"
             />
           </div>
@@ -164,7 +185,7 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
           maxLength={120}
           placeholder="UTR, cheque number…"
           value={form.reference}
-          onChange={(e) => set({ reference: e.target.value })}
+          onChange={(e) => onChange({ reference: e.target.value })}
           className={MODAL_INPUT}
         />
       </div>
@@ -176,7 +197,102 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
           id="payment-note"
           maxLength={500}
           value={form.note}
-          onChange={(e) => set({ note: e.target.value })}
+          onChange={(e) => onChange({ note: e.target.value })}
+          className={MODAL_INPUT}
+        />
+      </div>
+    </>
+  );
+}
+
+export function EditPaymentDialog({ payment, ...props }: DialogProps & { payment: PaymentClient | null }) {
+  return (
+    <ModalShell
+      open={!!payment}
+      onOpenChange={(next) => !next && props.onClose()}
+      title="Edit payment"
+      description={payment ? `Entered by ${payment.enteredByName}. The old values stay in the history.` : ""}
+    >
+      {payment && <EditForm payment={payment} {...props} />}
+    </ModalShell>
+  );
+}
+
+function EditForm({ projectId, payment, onClose, onSaved }: DialogProps & { payment: PaymentClient }) {
+  const [form, setForm] = useState<PaymentForm>({
+    stage: payment.stage,
+    amount: String(payment.amount),
+    receivedOn: payment.receivedOn.slice(0, 10),
+    mode: payment.mode,
+    reference: payment.reference ?? "",
+    note: payment.note ?? "",
+  });
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [overpayment, setOverpayment] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    if (!reason.trim()) return setError("Give a reason for changing this payment.");
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/payments/${payment._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          reason,
+          // What this form was opened on: the server refuses it if the
+          // payment has been changed since.
+          revision: payment.revision ?? 0,
+          confirmOverpayment: overpayment !== null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.code === "OVERPAYMENT") return setOverpayment(data.error);
+      if (!res.ok) return setError(data.error ?? "Could not save this payment.");
+      onSaved("Payment updated.");
+      onClose();
+    } catch {
+      setError("Could not reach the server. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalForm
+      onSubmit={submit}
+      error={
+        error ??
+        (overpayment && `${overpayment} Check the amount, or press the button again to save it anyway.`)
+      }
+      footer={
+        <ModalFooter saving={saving} label={overpayment ? "Save anyway" : "Save changes"} danger={!!overpayment} />
+      }
+    >
+      <PaymentFields
+        form={form}
+        onChange={(patch) => {
+          setForm((f) => ({ ...f, ...patch }));
+          // The warning was about the old figures.
+          setOverpayment(null);
+        }}
+      />
+      <div>
+        <label htmlFor="edit-reason" className={MODAL_LABEL}>
+          Reason for the change
+          <RequiredMark />
+        </label>
+        <input
+          id="edit-reason"
+          maxLength={500}
+          placeholder="Wrong amount typed, entered under the wrong stage…"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
           className={MODAL_INPUT}
         />
       </div>

@@ -14,6 +14,13 @@ export const ActivitySchema = new Schema(
     // outcome doesn't have to be parsed back out of `text`.
     outcome: { type: String, enum: CALL_OUTCOMES, default: null },
     durationMinutes: { type: Number, default: null },
+    // True on a note someone typed. No default: an entry without it is either
+    // written by the CRM or older than the field (see lib/activityEntries).
+    manual: { type: Boolean },
+    // The last edit. The text before it is kept in the audit log.
+    editedAt: { type: Date },
+    editedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    editedByName: { type: String },
   },
   { _id: true }
 );

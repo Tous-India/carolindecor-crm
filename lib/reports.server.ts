@@ -9,6 +9,7 @@ import { leadScopeFilter, ownedCustomerFilter, type SessionUser } from "@/lib/se
 import { hasPermission } from "@/lib/permissions.server";
 import { computeForecast, computeReport, type Conversion, type Receipt, type ReportLead } from "@/lib/reports";
 import { cityLabel } from "@/lib/recordFields";
+import { getBusinessSettings } from "@/lib/settings.server";
 import { NOT_SPAM } from "@/lib/spamFilter";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 
@@ -55,13 +56,14 @@ async function loadReceipts(user: SessionUser): Promise<Receipt[]> {
  */
 export async function loadReport(user: SessionUser, period: { from?: Date | null; to?: Date | null }) {
   const canSeePayments = await hasPermission(user, "payments.view");
-  const [leads, customers, receipts] = await Promise.all([
+  const [leads, customers, receipts, { forecastPercents }] = await Promise.all([
     Lead.find(
       { ...(await leadScopeFilter(user)), ...NOT_SPAM } as QueryFilter<LeadDoc>,
       "stage isSpam source city cityOther owner createdAt enquiryDate wonAt lostReason quotationValue finalDealValue"
     ).lean(),
     Customer.find({ convertedFromLead: { $ne: null } }, "convertedFromLead createdAt finalDealValue").lean(),
     canSeePayments ? loadReceipts(user) : Promise.resolve([]),
+    getBusinessSettings(),
   ]);
 
   const conversions = new Map<string, Conversion>(
@@ -82,6 +84,6 @@ export async function loadReport(user: SessionUser, period: { from?: Date | null
       ...period,
       ownerNames: new Map(owners.map((o) => [String(o._id), o.name])),
     }),
-    forecast: computeForecast(rows, new Set(conversions.keys())),
+    forecast: computeForecast(rows, new Set(conversions.keys()), forecastPercents),
   };
 }

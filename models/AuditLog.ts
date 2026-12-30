@@ -32,10 +32,17 @@ export const AUDIT_ACTIONS = [
   "payment_cancelled",
   "contract_changed",
   "handover_date_cleared",
+  "payment_edited",
+  // Manual timeline entries. The old text is kept here.
+  "activity_edited",
+  "activity_deleted",
+  "list_changed",
+  "business_settings_changed",
+  "member_email_changed",
 ] as const;
 
 /** What kind of record a deletion row is about. */
-export const AUDIT_RECORD_KINDS = ["lead", "customer", "project", "service_request"] as const;
+export const AUDIT_RECORD_KINDS = ["lead", "customer", "project", "service_request", "setting"] as const;
 export type AuditRecordKind = (typeof AUDIT_RECORD_KINDS)[number];
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useLists } from "@/components/providers/SettingsProvider";
+import { formValues } from "@/lib/lists";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion, AnimatePresence } from "framer-motion";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { Plus } from "lucide-react";
 import {
   CLIENT_TYPES,
-  SOURCES,
   type ClientType,
   type Stage,
 } from "@/lib/constants";
@@ -87,6 +88,7 @@ export function AddLeadModal({
   const controlled = openProp !== undefined;
 
   const confirm = useConfirm();
+  const lists = useLists();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlled ? openProp : internalOpen;
 
@@ -345,7 +347,10 @@ export function AddLeadModal({
                               onValueChange={(v) => setForm((f) => ({ ...f, source: v }))}
                               placeholder="Select"
                               // Only an old lead that never had one may stay blank.
-                              options={toOptions(SOURCES, isEdit && !lead?.source ? "Not recorded" : undefined)}
+                              options={toOptions(
+                                formValues(lists, "source", form.source),
+                                isEdit && !lead?.source ? "Not recorded" : undefined
+                              )}
                               triggerClassName="h-10"
                             />
                           </div>

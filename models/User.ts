@@ -29,6 +29,9 @@ const UserSchema = new Schema(
       enum: ["active", "pending", "deactivated"],
       default: "active",
     },
+    // Goes up when the sign-in email changes, which ends every session opened
+    // before. Missing counts as 0, on the user and in the session alike.
+    sessionVersion: { type: Number },
     resetToken: { type: String },
     resetTokenExpiry: { type: Date },
 

@@ -255,9 +255,15 @@ export function LeadsTable({
                     <span className="mt-0.5 shrink-0">
                       <HotIndicator hot={lead.isHot} />
                     </span>
-                    <span className="line-clamp-2">{lead.name}</span>
-                    <LeadFlags lead={lead} />
-                    <MessageSentBadge record={lead} />
+                    {/* Badges go under the name, never beside it: there they
+                        took its width and cut it to a few letters. */}
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 break-words">{lead.name}</span>
+                      <span className="flex flex-wrap gap-1 empty:hidden">
+                        <LeadFlags lead={lead} />
+                        <MessageSentBadge record={lead} />
+                      </span>
+                    </span>
                   </span>
                 </td>
                 <td className="w-px whitespace-nowrap px-4 py-2.5 font-mono text-ink-secondary">

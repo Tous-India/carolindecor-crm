@@ -159,9 +159,12 @@ export function CustomersTable({
               {/* The one column allowed to wrap — clamped to two lines with
                   a tooltip, so no single entry changes the row height. */}
               <td className="w-full min-w-[11rem] px-4 py-2.5 font-medium text-ink">
-                <span className="flex items-start gap-1.5" title={customer.name}>
-                  <span className="line-clamp-2">{customer.name}</span>
-                  <MessageSentBadge record={customer} />
+                <span className="block" title={customer.name}>
+                  <span className="line-clamp-2 break-words">{customer.name}</span>
+                  {/* Under the name, as in LeadsTable. */}
+                  <span className="flex flex-wrap gap-1 empty:hidden">
+                    <MessageSentBadge record={customer} />
+                  </span>
                 </span>
               </td>
               <td className="w-px whitespace-nowrap px-4 py-2.5 font-mono text-ink-secondary">

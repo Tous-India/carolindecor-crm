@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_BUSINESS } from "@/lib/businessSettings";
 import { computeForecast, computeReport, reportColumns, type ReportLead } from "@/lib/reports";
 import { financialYear } from "@/lib/financialYear";
 import { computeLeadMetrics } from "@/lib/leadMetrics";
@@ -96,7 +97,8 @@ describe("weighted forecast", () => {
     const converted = at("Negotiation");
     const f = computeForecast(
       [at("New"), at("Contacted"), at("In Designing"), at("Site Visit"), at("Quotation Sent"), at("Negotiation"), at("On Hold"), at("Measurement"), at("Won"), at("Lost"), at("New", null), converted],
-      new Set([String(converted._id)])
+      new Set([String(converted._id)]),
+      DEFAULT_BUSINESS.forecastPercents
     );
     expect(f.total).toBe(5000 + 10000 + 20000 + 30000 + 50000 + 70000 + 10000 + 30000);
     expect(f.rows.find((r) => r.stage === "Measurement")).toMatchObject({ percent: 30, weighted: 30000 });
@@ -111,7 +113,7 @@ it("puts a day in its Indian financial year", () => {
 });
 
 it("calls a lead stuck only after more than seven days without contact or change", () => {
-  const f = stuckFilter(new Date("2026-12-26T10:00:00Z"));
+  const f = stuckFilter(DEFAULT_BUSINESS.stuckDays, new Date("2026-12-26T10:00:00Z"));
   expect(f.updatedAt.$lt.toISOString()).toBe("2026-12-19T10:00:00.000Z");
   expect(f.lastContactedAt.$not.$gte).toEqual(f.updatedAt.$lt);
   expect(f.stage.$nin).toEqual(["Won", "Lost"]);

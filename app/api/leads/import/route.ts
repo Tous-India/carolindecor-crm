@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { parseInterestedIn } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { MAX_IMPORT_ROWS, type ParsedRow } from "@/lib/importLeads";
-import type { ClientType, InterestedIn, Stage } from "@/lib/constants";
+import type { ClientType, Stage } from "@/lib/constants";
 import { checkStageChange, stageTimestamps } from "@/lib/leadStage";
 import { hasPhone, parseLeadSource, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 
@@ -46,6 +48,9 @@ export async function POST(request: NextRequest) {
     : [];
   const ownerByEmail = new Map(owners.map((o) => [String(o.email).toLowerCase(), String(o._id)]));
 
+  const lists = await getLists();
+  // An older export may bring back an option since hidden.
+  const allowHidden = true;
   let imported = 0;
   const failures: { row: number; message: string }[] = [];
 
@@ -56,15 +61,17 @@ export async function POST(request: NextRequest) {
       // The rows come back from the browser, so the preview having checked
       // them proves nothing: the same rules run again here.
       if (!hasPhone(r.phone)) throw new Error("Phone is required.");
-      const source = parseLeadSource(r.source);
+      const source = parseLeadSource(r.source, lists, { allowHidden });
       if (!source.ok) throw new Error(source.error);
-      const site = parseSiteFields(r);
+      const site = parseSiteFields(r, lists, {}, { allowHidden });
       if (!site.ok) throw new Error(site.error);
+      const interested = parseInterestedIn(r.interestedIn, lists, { allowHidden });
+      if (!interested.ok) throw new Error(interested.error);
       const enquiryDate = parsePastDay(r.enquiryDate, "Enquiry date");
       if (!enquiryDate.ok) throw new Error(enquiryDate.error);
       const lastContactedAt = parsePastDay(r.lastContactedAt, "Last contacted date");
       if (!lastContactedAt.ok) throw new Error(lastContactedAt.error);
-      const check = checkStageChange({ previous: null, next: stage, given: r });
+      const check = checkStageChange({ previous: null, next: stage, given: r, lists, allowHidden });
       if (!check.ok) throw new Error(check.error);
 
       // A row arriving as Won or Lost gets its date the same way an edit
@@ -79,10 +86,9 @@ export async function POST(request: NextRequest) {
         name: r.name,
         phone: r.phone,
         email: r.email,
-        // validateRows() already checked every one of these against its
-        // enum, so the cast asserts a fact rather than hiding a doubt.
+        // The model checks this one against its enum.
         clientType: r.clientType as ClientType | undefined,
-        interestedIn: (r.interestedIn ?? []) as InterestedIn[],
+        interestedIn: interested.value,
         source: source.value,
         ...site.value,
         ...check.set,

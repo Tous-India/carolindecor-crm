@@ -18,14 +18,34 @@ It tracks an enquiry from first contact to a fitted kitchen:
 | Projects        | The units actually sold — type, steel grade, value, date                 |
 | Service Requests| After-sales work raised against an installed project                     |
 | Team            | Members, per-person permissions, audit log                               |
-| Settings        | Profile, password, 2FA, email preferences, permission matrix             |
+| Settings        | Profile, password, 2FA, email preferences, permission matrix; for Admin also Lists and Business |
 
 ## Domain vocabulary
 
-Everything enumerable lives in [lib/constants.ts](lib/constants.ts) and is
-derived from there — models, filters, importer validation and exports all read
-those lists, so adding a kitchen layout or a pipeline stage in that one file
-reaches every screen without further edits.
+Everything enumerable starts in [lib/constants.ts](lib/constants.ts). Fixed
+vocabulary (pipeline stages, payment stages, project status, client type,
+service request types) is read from there directly.
+
+Nine lists are edited by Admin under Settings → Lists: sector, city, source,
+lost reason, interested in, project type, kitchen material, steel grade and
+payment mode. For those the constants are only the STARTING values. The list in
+force comes from `getLists()` in
+[lib/settings.server.ts](lib/settings.server.ts), or `useLists()` in the
+browser; never read the constants for them in a form, filter or check. Records
+store the option's text, so a rename rewrites the records. Values the code looks
+for by name are in `PROTECTED_VALUES` in [lib/lists.ts](lib/lists.ts): add to it
+before making code depend on another one.
+
+Settings → Business works the same way
+([lib/businessSettings.ts](lib/businessSettings.ts)). Nothing saved, or a
+database that can't be read, means the starting values.
+
+"Admin" in these checks means the `permissions.manage` permission, not the role
+name.
+
+A new kind of automatic timeline note must be added to `AUTOMATIC` in
+[lib/activityEntries.ts](lib/activityEntries.ts), or people will be able to edit
+it.
 
 Two pairs are deliberately kept apart and neither derives from the other:
 

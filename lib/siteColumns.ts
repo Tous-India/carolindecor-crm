@@ -2,6 +2,7 @@ import "server-only";
 import { clean, pick } from "@/lib/spreadsheet";
 import { parseSiteFields, type FieldResult, type SiteFieldValues } from "@/lib/recordFields";
 import type { Column } from "@/lib/exportFile";
+import { visibleValues, type ListKey, type Lists } from "@/lib/lists";
 
 /**
  * The site, referral and value columns, shared by the lead and customer
@@ -36,21 +37,33 @@ export function siteExportColumns<T extends SiteRecord>(): Column<T>[] {
   }));
 }
 
-/** Reads and validates the shared columns of one spreadsheet row. */
-export function readSiteColumns(row: Record<string, unknown>): FieldResult<SiteFieldValues> {
+/**
+ * Reads and validates the shared columns of one spreadsheet row. Options since
+ * hidden are accepted, so an older export can still be read back in.
+ */
+export function readSiteColumns(row: Record<string, unknown>, lists: Lists): FieldResult<SiteFieldValues> {
   return parseSiteFields(
-    Object.fromEntries(SITE_COLUMNS.map(([header, key]) => [key, clean(pick(row, header))]))
+    Object.fromEntries(SITE_COLUMNS.map(([header, key]) => [key, clean(pick(row, header))])),
+    lists,
+    {},
+    { allowHidden: true }
   );
 }
 
-export const SITE_TEMPLATE_EXAMPLE: Record<(typeof SITE_HEADERS)[number], string> = {
+/** A value the importer will accept: `preferred`, or the first on offer if that has gone. */
+export function exampleValue(lists: Lists, key: ListKey, preferred: string) {
+  const values = visibleValues(lists, key);
+  return values.includes(preferred) ? preferred : values[0];
+}
+
+export const siteTemplateExample = (lists: Lists): Record<(typeof SITE_HEADERS)[number], string> => ({
   Address: "House 21",
-  "Sector / Society": "Sector 14",
+  "Sector / Society": exampleValue(lists, "sector", "Sector 14"),
   "Sector / Society (Other)": "",
-  City: "Sonipat",
+  City: exampleValue(lists, "city", "Sonipat"),
   "City (Other)": "",
   Architect: "",
   "Referred By": "",
   "Quotation Value": "390000",
   "Final Deal Value": "",
-};
+});

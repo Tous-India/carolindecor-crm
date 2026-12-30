@@ -1,5 +1,5 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
-import { CITIES, CLIENT_TYPES, INTERESTED_IN_OPTIONS, SECTORS } from "@/lib/constants";
+import { CLIENT_TYPES } from "@/lib/constants";
 import { ActivitySchema } from "@/models/shared";
 import { normalisePhone } from "@/lib/phone";
 
@@ -12,21 +12,21 @@ const CustomerSchema = new Schema(
     phoneNormalized: { type: String, index: true },
     email: { type: String, trim: true, lowercase: true },
     clientType: { type: String, enum: CLIENT_TYPES },
-    // Same enum as Lead.interestedIn, and carried over on conversion so what
+    // Same list as Lead.interestedIn, and carried over on conversion so what
     // a customer said they wanted survives the lead becoming a customer.
     //
     // Informational only. These are NOT ServiceRequests and nothing derives
     // one from the other: a stated interest and a raised request are
     // different things, and conversion deliberately does not create requests.
-    interestedIn: { type: [String], enum: INTERESTED_IN_OPTIONS, default: [] },
+    interestedIn: { type: [String], default: [] },
     // Where the site is, and who sent them. Carried over on conversion.
     // All optional and all added after
     // launch, so older records simply have none of them. The "Other" text is
     // kept only while the matching list says Other — see lib/recordFields.
     address: { type: String, trim: true },
-    sector: { type: String, enum: SECTORS },
+    sector: { type: String },
     sectorOther: { type: String, trim: true },
-    city: { type: String, enum: CITIES },
+    city: { type: String },
     cityOther: { type: String, trim: true },
     architect: { type: String, trim: true },
     referredBy: { type: String, trim: true },

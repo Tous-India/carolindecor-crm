@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
 import { hasPhone, parseLeadSource, moneyChangeNotes, parsePastDay, parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
+import { parseInterestedIn } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
 import { getSessionUser, leadScopeFilter, requireRecordOwnership } from "@/lib/session";
@@ -85,13 +87,20 @@ export async function PATCH(
     return NextResponse.json({ error: "Enter a mobile number." }, { status: 400 });
   }
 
+  const lists = await getLists();
   if ("source" in body) {
-    const source = parseLeadSource(body.source, lead.source, true);
+    const source = parseLeadSource(body.source, lists, { stored: lead.source, isEdit: true });
     if (!source.ok) return NextResponse.json({ error: source.error }, { status: 400 });
     body.source = source.value;
   }
 
-  const site = parseSiteFields(body, lead);
+  if ("interestedIn" in body) {
+    const interested = parseInterestedIn(body.interestedIn, lists, { stored: lead.interestedIn });
+    if (!interested.ok) return NextResponse.json({ error: interested.error }, { status: 400 });
+    body.interestedIn = interested.value;
+  }
+
+  const site = parseSiteFields(body, lists, lead);
   if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
 
   const dates: { enquiryDate?: Date | null; lastContactedAt?: Date | null } = {};
@@ -119,6 +128,7 @@ export async function PATCH(
     given: body,
     stored: { lostReason: lead.lostReason, finalDealValue: lead.finalDealValue },
     isConverted: !!existing,
+    lists,
   });
   if (!stageCheck.ok) {
     return NextResponse.json({ error: stageCheck.error, needs: stageCheck.needs }, { status: 400 });

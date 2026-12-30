@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_LISTS } from "@/lib/lists";
 import {
   cityLabel,
   enquiryDateOf,
@@ -52,22 +53,22 @@ describe("dates", () => {
 
 describe("parseSiteFields", () => {
   it("returns only the keys that were sent", () => {
-    expect(value(parseSiteFields({ name: "x" }))).toEqual({});
-    expect(value(parseSiteFields({ architect: " Asha " }))).toEqual({ architect: "Asha" });
+    expect(value(parseSiteFields({ name: "x" }, DEFAULT_LISTS))).toEqual({});
+    expect(value(parseSiteFields({ architect: " Asha " }, DEFAULT_LISTS))).toEqual({ architect: "Asha" });
   });
   it("turns blanks into cleared fields, not errors", () => {
-    expect(value(parseSiteFields({ sector: "", city: "", address: "", quotationValue: "" }))).toEqual({
+    expect(value(parseSiteFields({ sector: "", city: "", address: "", quotationValue: "" }, DEFAULT_LISTS))).toEqual({
       sector: undefined, sectorOther: undefined, city: undefined, cityOther: undefined, address: undefined, quotationValue: null,
     });
   });
   it("keeps the free text only beside Other", () => {
-    expect(value(parseSiteFields({ city: "Other", cityOther: "Jind" }))).toEqual({ city: "Other", cityOther: "Jind" });
-    expect(value(parseSiteFields({ city: "Delhi", cityOther: "Jind" }))).toEqual({ city: "Delhi", cityOther: undefined });
-    expect(value(parseSiteFields({ sectorOther: "Kakroi Road" }, { sector: "Others" }))).toEqual({ sectorOther: "Kakroi Road" });
+    expect(value(parseSiteFields({ city: "Other", cityOther: "Jind" }, DEFAULT_LISTS))).toEqual({ city: "Other", cityOther: "Jind" });
+    expect(value(parseSiteFields({ city: "Delhi", cityOther: "Jind" }, DEFAULT_LISTS))).toEqual({ city: "Delhi", cityOther: undefined });
+    expect(value(parseSiteFields({ sectorOther: "Kakroi Road" }, DEFAULT_LISTS, { sector: "Others" }))).toEqual({ sectorOther: "Kakroi Road" });
   });
   it("refuses values outside the lists", () => {
-    expect(parseSiteFields({ city: "Mumbai" }).ok).toBe(false);
-    expect(parseSiteFields({ sector: "Sector 99" }).ok).toBe(false);
+    expect(parseSiteFields({ city: "Mumbai" }, DEFAULT_LISTS).ok).toBe(false);
+    expect(parseSiteFields({ sector: "Sector 99" }, DEFAULT_LISTS).ok).toBe(false);
   });
   it("labels show the typed name for Other", () => {
     expect(cityLabel({ city: "Other", cityOther: "Jind" })).toBe("Jind");

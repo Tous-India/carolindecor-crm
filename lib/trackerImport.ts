@@ -1,21 +1,16 @@
 import type { Workbook, Worksheet } from "exceljs";
 import { cellValue, clean, toISO } from "@/lib/cells";
 import {
-  CITIES,
   CITY_OTHER,
-  LOST_REASONS,
   NAME_NOT_RECORDED,
-  PAYMENT_MODES,
   PAYMENT_STAGES,
-  SECTORS,
   SECTOR_OTHER,
-  SOURCES,
   SOURCE_ALIASES,
   STAGES,
-  type InterestedIn,
   type PaymentStage,
 } from "@/lib/constants";
 import { checkStageChange } from "@/lib/leadStage";
+import type { ListKey, Lists } from "@/lib/lists";
 import { isValidIndianMobile, normalisePhone } from "@/lib/phone";
 import { parseMoney, parsePastDay, parseSiteFields, type SiteFieldValues } from "@/lib/recordFields";
 
@@ -153,7 +148,7 @@ export type LeadToCreate = SiteFieldValues & {
   phone?: string;
   stage: string;
   source?: string;
-  interestedIn: InterestedIn[];
+  interestedIn: string[];
   /** null means unassigned. */
   owner: string | null;
   enquiryDate: string;
@@ -200,7 +195,14 @@ function fromList<T extends string>(raw: string, options: readonly T[]): T | und
   return options.find((o) => same(o, raw));
 }
 
-export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], users: CrmUser[]): PlannedLead[] {
+const valuesOf = (lists: Lists, key: ListKey) => lists[key].map((o) => o.value);
+
+export function planLeads(
+  rows: TrackerLeadRow[],
+  existing: ExistingRecord[],
+  users: CrmUser[],
+  lists: Lists
+): PlannedLead[] {
   const imported = new Set(existing.map((r) => r.sheetKey).filter(Boolean));
   const inCrm = new Map(existing.filter(phoneOf).map((r) => [phoneOf(r), r.kind]));
   const rowsByPhone = new Map<string, number[]>();
@@ -238,7 +240,7 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
       return ok ? value : undefined;
     };
 
-    const source = pick("Enquiry Source", SOURCES, SOURCE_ALIASES);
+    const source = pick("Enquiry Source", valuesOf(lists, "source"), SOURCE_ALIASES);
     let stage = pick("Lead Status", STAGES);
     if (!text("Lead Status")) {
       // Ruled on only for rows with neither; a source but no status is new.
@@ -254,19 +256,19 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
       // A won lead becomes a customer, and a customer needs one.
       if (!text("Mobile")) waitingFor.push("Mobile missing");
     } else if (!text("Enquiry Source")) remarks.push("No enquiry source: left empty");
-    const sector = pick("Sector / Society", SECTORS);
-    const city = pick("City", CITIES);
+    const sector = pick("Sector / Society", valuesOf(lists, "sector"));
+    const city = pick("City", valuesOf(lists, "city"));
     if (sector === SECTOR_OTHER) remarks.push("Sector is Others, with no name given");
     if (city === CITY_OTHER) remarks.push("City is Other, with no name given");
-    const lostReason = pick("Lost Reason", LOST_REASONS);
-    const interest = pick<InterestedIn>("Product Name", [], { kitchen: "Kitchen (layout not decided)" });
+    const lostReason = pick("Lost Reason", valuesOf(lists, "lostReason"));
+    const interest = pick<string>("Product Name", [], { kitchen: "Kitchen (layout not decided)" });
 
     const enquiryDate = day("Date");
     if (!text("Date")) problems.push("No enquiry date");
     const lastContactedAt = day("Last Contacted");
     const nextFollowUpDate = day("Next Follow-up Date", true);
 
-    const site = parseSiteFields({
+    const siteCells = {
       address: text("Address"),
       architect: text("Architect"),
       referredBy: text("Refer By"),
@@ -274,7 +276,8 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
       city,
       quotationValue: text("Quotation Value"),
       finalDealValue: text("Final Deal Value"),
-    });
+    };
+    const site = parseSiteFields(siteCells, lists, {}, { allowHidden: true });
     if (!site.ok) problems.push(site.error);
 
     if (stage) {
@@ -282,6 +285,8 @@ export function planLeads(rows: TrackerLeadRow[], existing: ExistingRecord[], us
         previous: null,
         next: stage,
         given: { lostReason, lostNote: text("Notes / Remarks"), finalDealValue: text("Final Deal Value") },
+        lists,
+        allowHidden: true,
       });
       if (!check.ok) problems.push(check.error);
       if (stage === "Lost") remarks.push("The sheet doesn't say when it was lost");
@@ -372,7 +377,7 @@ export type DealToConfirm = {
 
 const addUp = (amounts: (number | null)[]) => amounts.reduce<number>((sum, a) => sum + Math.round((a ?? 0) * 100), 0) / 100;
 
-export function planDeals(leads: TrackerLeadRow[], payments: TrackerPaymentRow[]) {
+export function planDeals(leads: TrackerLeadRow[], payments: TrackerPaymentRow[], lists: Lists) {
   const won = leads.filter((l) => same(clean(l.cells["Lead Status"]), "Won"));
   const money = (raw: unknown, label: string, warnings: string[]) => {
     const parsed = parseMoney(clean(raw), label);
@@ -397,7 +402,7 @@ export function planDeals(leads: TrackerLeadRow[], payments: TrackerPaymentRow[]
       const date = clean(x.date) ? toISO(x.date) : null;
       if (amount === null) warnings.push(`${x.stage} has a date or mode but no amount`);
       if (amount !== null && !date) warnings.push(`${x.stage} payment has no readable date`);
-      if (amount !== null && !fromList(x.mode, PAYMENT_MODES)) {
+      if (amount !== null && !fromList(x.mode, valuesOf(lists, "paymentMode"))) {
         warnings.push(x.mode ? `Unknown payment mode "${x.mode}"` : `${x.stage} payment has no mode`);
       }
       return { stage: x.stage, amount, date, mode: x.mode };

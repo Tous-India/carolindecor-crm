@@ -1,10 +1,7 @@
 "use client";
 
-import {
-  INTERESTED_IN_KITCHENS,
-  INTERESTED_IN_WARDROBES,
-  INTERESTED_IN_INTERIORS,
-} from "@/lib/constants";
+import { INTEREST_GROUPS } from "@/lib/lists";
+import { useLists } from "@/components/providers/SettingsProvider";
 
 /**
  * The "Interested In" tag selector, shared by the Add/Edit Lead and
@@ -29,15 +26,13 @@ export function InterestedInPicker({
   onToggle: (option: string) => void;
   disabled?: boolean;
 }) {
+  // A hidden tag is offered only on a record that already has it.
+  const shown = useLists().interestedIn.filter((o) => !o.hidden || selected.includes(o.value));
   return (
     <div className="mt-2 space-y-3 rounded-brand border border-ink/10 bg-sidebar/40 p-2">
-      {(
-        [
-          ["Kitchens", INTERESTED_IN_KITCHENS],
-          ["Wardrobes", INTERESTED_IN_WARDROBES],
-          ["Interiors", INTERESTED_IN_INTERIORS],
-        ] as const
-      ).map(([groupLabel, groupOptions]) => (
+      {INTEREST_GROUPS.map((group) => [group, shown.filter((o) => o.group === group).map((o) => o.value)] as const)
+        .filter(([, options]) => options.length > 0)
+        .map(([groupLabel, groupOptions]) => (
         <div key={groupLabel}>
           <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-ink-secondary">
             {groupLabel}

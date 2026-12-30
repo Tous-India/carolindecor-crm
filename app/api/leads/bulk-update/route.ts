@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getLists } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { getSessionUser, writableLeadFilter } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
@@ -68,8 +69,9 @@ export async function POST(request: NextRequest) {
       // here: one figure can't be right for several leads, so any without a
       // deal value of its own is left alone and reported as needing one.
       const given = { lostReason: operation.lostReason, lostNote: operation.lostNote };
+      const lists = await getLists();
       if (operation.stage === "Lost") {
-        const check = checkStageChange({ previous: null, next: "Lost", given });
+        const check = checkStageChange({ previous: null, next: "Lost", given, lists });
         if (!check.ok) return NextResponse.json({ error: check.error, needs: check.needs }, { status: 400 });
       }
 
@@ -86,6 +88,7 @@ export async function POST(request: NextRequest) {
           next: operation.stage,
           given: operation.stage === "Lost" ? given : {},
           stored: { finalDealValue: l.finalDealValue },
+          lists,
         });
         return check.ok ? [{ ...l, set: check.set }] : [];
       });

@@ -60,7 +60,8 @@ export const INTERESTED_IN_OPTIONS = [
   ...INTERESTED_IN_WARDROBES,
   ...INTERESTED_IN_INTERIORS,
 ] as const;
-export type InterestedIn = (typeof INTERESTED_IN_OPTIONS)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type InterestedIn = string;
 
 /**
  * After-sales work raised against a Customer who already has an installed
@@ -94,7 +95,8 @@ export const PROJECT_TYPES = [
   "Bathroom Vanity",
   "Full Home Interior",
 ] as const;
-export type ProjectType = (typeof PROJECT_TYPES)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type ProjectType = string;
 
 /**
  * What it is built from — the whole basis of the business's pitch, so it is
@@ -107,7 +109,8 @@ export const PROJECT_MATERIALS = [
   "Galvanized Steel",
   "Mixed / Hybrid",
 ] as const;
-export type ProjectMaterial = (typeof PROJECT_MATERIALS)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type ProjectMaterial = string;
 
 /**
  * Where a sold project has got to on the floor.
@@ -146,7 +149,8 @@ export const SPEC_PARTS = [
 export type SpecPart = (typeof SPEC_PARTS)[number];
 
 export const SPEC_OPTIONS = ["Boilo", "HDHMR", "Only Shutter On Frame", "Other"] as const;
-export type SpecOption = (typeof SPEC_OPTIONS)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type SpecOption = string;
 export const SPEC_OTHER: SpecOption = "Other";
 
 /** When a client pays, in order. The last stage absorbs any rounding (lib/payments). */
@@ -162,7 +166,8 @@ export const DEFAULT_STAGE_PERCENTS: Record<PaymentStage, number> = {
 };
 
 export const PAYMENT_MODES = ["Cash", "Account Transfer", "UPI", "Cheque", "Other"] as const;
-export type PaymentMode = (typeof PAYMENT_MODES)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type PaymentMode = string;
 
 /** Pill colours, matching the stage badges' treatment. */
 export const PROJECT_STATUS_COLORS: Record<ProjectStatus, string> = {
@@ -206,7 +211,8 @@ export const SOURCES = [
   "BNI",
   "Other",
 ] as const;
-export type Source = (typeof SOURCES)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type Source = string;
 
 /** The sheet's names for sources that already exist here, in lower case. */
 export const SOURCE_ALIASES: Record<string, Source> = {
@@ -241,7 +247,8 @@ export const SECTORS = [
   "TDI City",
   "Others",
 ] as const;
-export type Sector = (typeof SECTORS)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type Sector = string;
 export const SECTOR_OTHER: Sector = "Others";
 
 /** "Other" comes with a free-text name. */
@@ -258,7 +265,8 @@ export const CITIES = [
   "UP",
   "Other",
 ] as const;
-export type City = (typeof CITIES)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type City = string;
 export const CITY_OTHER: City = "Other";
 
 /** Why a lead was lost. Required on entering Lost; "Other" needs a note. */
@@ -274,7 +282,8 @@ export const LOST_REASONS = [
   "Carpenter",
   "Other",
 ] as const;
-export type LostReason = (typeof LOST_REASONS)[number];
+/** Any text: Admin can change this list. See lib/lists. */
+export type LostReason = string;
 export const LOST_REASON_OTHER: LostReason = "Other";
 
 /**

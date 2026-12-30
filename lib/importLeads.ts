@@ -2,14 +2,13 @@ import "server-only";
 import { clean, listOptions, pick, toISO, type RowError } from "@/lib/spreadsheet";
 import {
   CLIENT_TYPES,
-  INTERESTED_IN_OPTIONS,
-  SOURCES,
   SOURCE_ALIASES,
   STAGES,
 } from "@/lib/constants";
+import { findOption, parseInterestedIn, visibleValues, type Lists } from "@/lib/lists";
 import { checkStageChange } from "@/lib/leadStage";
 import { parsePastDay, type SiteFieldValues } from "@/lib/recordFields";
-import { readSiteColumns, SITE_HEADERS, SITE_TEMPLATE_EXAMPLE } from "@/lib/siteColumns";
+import { exampleValue, readSiteColumns, SITE_HEADERS, siteTemplateExample } from "@/lib/siteColumns";
 
 /**
  * Parsing and validation for the lead importer.
@@ -69,7 +68,11 @@ export type ParsedRow = SiteFieldValues & {
 };
 
 
-export function validateRows(raw: Record<string, unknown>[]): {
+/**
+ * Every value from a list may be one since hidden or renamed, so that a file
+ * exported earlier can be read back in.
+ */
+export function validateRows(raw: Record<string, unknown>[], lists: Lists): {
   valid: ParsedRow[];
   errors: RowError[];
 } {
@@ -94,12 +97,15 @@ export function validateRows(raw: Record<string, unknown>[]): {
     }
 
     const sourceText = clean(pick(r, "Source"));
-    const sourceRaw = SOURCE_ALIASES[sourceText.toLowerCase()] ?? sourceText;
-    if (!sourceRaw) return errors.push({ row, message: "Source is required." });
-    if (!(SOURCES as readonly string[]).includes(sourceRaw)) {
+    const sourceRaw = (
+      findOption(lists, "source", sourceText) ??
+      findOption(lists, "source", SOURCE_ALIASES[sourceText.toLowerCase()] ?? "")
+    )?.value;
+    if (!sourceText) return errors.push({ row, message: "Source is required." });
+    if (!sourceRaw) {
       return errors.push({
         row,
-        message: `Source "${sourceRaw}" is not valid — expected one of ${listOptions(SOURCES)}.`,
+        message: `Source "${sourceText}" is not valid — expected one of ${listOptions(visibleValues(lists, "source"))}.`,
       });
     }
 
@@ -112,18 +118,19 @@ export function validateRows(raw: Record<string, unknown>[]): {
     }
 
     const interestedRaw = clean(pick(r, "Interested In"));
-    const interestedIn = interestedRaw
+    const interestedText = interestedRaw
       ? interestedRaw.split(";").map((s) => s.trim()).filter(Boolean)
       : [];
-    const badInterest = interestedIn.find(
-      (v) => !(INTERESTED_IN_OPTIONS as readonly string[]).includes(v)
-    );
+    const badInterest = interestedText.find((v) => !findOption(lists, "interestedIn", v));
     if (badInterest) {
       return errors.push({
         row,
-        message: `Interested In "${badInterest}" is not valid — expected one of ${listOptions(INTERESTED_IN_OPTIONS)} (separate multiple with ";").`,
+        message: `Interested In "${badInterest}" is not valid — expected one of ${listOptions(visibleValues(lists, "interestedIn"))} (separate multiple with ";").`,
       });
     }
+
+    const interested = parseInterestedIn(interestedText, lists, { allowHidden: true });
+    if (!interested.ok) return errors.push({ row, message: interested.error });
 
     const potRaw = clean(pick(r, "Estimated Budget"));
     let estimatedBudget: number | undefined;
@@ -153,7 +160,7 @@ export function validateRows(raw: Record<string, unknown>[]): {
       nextFollowUpDate = iso;
     }
 
-    const site = readSiteColumns(r);
+    const site = readSiteColumns(r, lists);
     if (!site.ok) return errors.push({ row, message: site.error });
 
     const days: { enquiryDate?: string; lastContactedAt?: string } = {};
@@ -183,6 +190,8 @@ export function validateRows(raw: Record<string, unknown>[]): {
       previous: null,
       next: stageRaw || "New",
       given: { ...lost, finalDealValue: site.value.finalDealValue },
+      lists,
+      allowHidden: true,
     });
     if (!stageCheck.ok) return errors.push({ row, message: stageCheck.error });
 
@@ -191,7 +200,7 @@ export function validateRows(raw: Record<string, unknown>[]): {
     valid.push({
       ...site.value,
       ...days,
-      ...(stageRaw === "Lost" ? lost : {}),
+      ...(stageRaw === "Lost" ? { ...lost, lostReason: stageCheck.set.lostReason } : {}),
       row,
       name,
       phone,
@@ -199,7 +208,7 @@ export function validateRows(raw: Record<string, unknown>[]): {
       clientType: clientTypeRaw || undefined,
       stage: stageRaw || undefined,
       source: sourceRaw,
-      interestedIn,
+      interestedIn: interested.value,
       ownerEmail: clean(pick(r, "Owner")) || undefined,
       estimatedBudget,
       nextFollowUpDate,
@@ -211,21 +220,26 @@ export function validateRows(raw: Record<string, unknown>[]): {
 }
 
 /** One example row, so the template shows the expected shape of each column. */
-export const TEMPLATE_EXAMPLE: Record<string, string> = {
+export const leadTemplateExample = (lists: Lists): Record<string, string> => ({
   Name: "Rahul Sharma",
   Phone: "9876543210",
   Email: "rahul@example.com",
   "Client Type": "Homeowner",
   Stage: "New",
-  Source: "Referral",
-  "Interested In": "L-Shaped Kitchen; Sliding Door Wardrobe",
+  Source: exampleValue(lists, "source", "Referral"),
+  "Interested In": [
+    ...new Set([
+      exampleValue(lists, "interestedIn", "L-Shaped Kitchen"),
+      exampleValue(lists, "interestedIn", "Sliding Door Wardrobe"),
+    ]),
+  ].join("; "),
   Owner: "priya.nair@carolindecor.com",
   "Estimated Budget": "350000",
   "Next Follow-up": "2026-09-15",
   Hot: "No",
-  ...SITE_TEMPLATE_EXAMPLE,
+  ...siteTemplateExample(lists),
   "Lost Reason": "",
   "Lost Note": "",
   "Enquiry Date": "2026-09-01",
   "Last Contacted": "",
-};
+});

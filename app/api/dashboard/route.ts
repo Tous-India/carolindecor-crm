@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getBusinessSettings } from "@/lib/settings.server";
 import type { QueryFilter } from "mongoose";
 import { Lead, type LeadDoc } from "@/models/Lead";
 import { Customer } from "@/models/Customer";
@@ -74,6 +75,7 @@ export async function GET() {
   // Projects/ServiceRequests inherit ownership from their Customer.
   const relatedFilter = await ownedCustomerFilter(user);
 
+  const { stuckDays } = await getBusinessSettings();
   const today = startOfToday();
   const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
   const months = recentMonths(MONTHS_BACK);
@@ -185,7 +187,7 @@ export async function GET() {
     Customer.countDocuments({ owner: null }),
 
     // The same filters as the Follow-ups tabs these numbers link to.
-    Lead.countDocuments({ ...activeLeadFilter, ...stuckFilter() } as QueryFilter<LeadDoc>),
+    Lead.countDocuments({ ...activeLeadFilter, ...stuckFilter(stuckDays) } as QueryFilter<LeadDoc>),
     Lead.countDocuments({ ...activeLeadFilter, ...NO_FOLLOW_UP_FILTER } as QueryFilter<LeadDoc>),
     Lead.countDocuments({ ...activeLeadFilter, nextFollowUpDate: { $ne: null, $lt: today } }),
     // null, not 0, for someone who may not see payments.

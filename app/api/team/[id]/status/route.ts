@@ -3,7 +3,7 @@ import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
-import { assertPermissionsManageSurvives } from "@/lib/teamGuards";
+import { assertAdminRoleSurvives, assertPermissionsManageSurvives, withAdminLock } from "@/lib/teamGuards";
 import { recordAudit } from "@/lib/audit";
 
 /**
@@ -36,21 +36,27 @@ export async function PATCH(
     return NextResponse.json({ error: "You can't deactivate yourself." }, { status: 400 });
   }
 
-  const target = await User.findById(id, "email status permissions");
+  const target = await User.findById(id, "email role status permissions");
   if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   if (status === "deactivated") {
-    const guard = await assertPermissionsManageSurvives({
-      targetUserId: id,
-      actingUserId: user!.id,
-      // A deactivated holder doesn't count — they can't sign in to use it.
-      targetWillHoldManage: false,
-      action: "deactivate",
+    const guard = await withAdminLock(async (session) => {
+      const refused =
+        (await assertPermissionsManageSurvives({
+          targetUserId: id,
+          actingUserId: user!.id,
+          // A deactivated holder doesn't count — they can't sign in to use it.
+          targetWillHoldManage: false,
+          action: "deactivate",
+          session,
+        })) ?? (await assertAdminRoleSurvives(target, "deactivate", session));
+      if (!refused) await User.updateOne({ _id: id }, { $set: { status } }, { session });
+      return refused;
     });
     if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
+  } else {
+    await User.updateOne({ _id: id }, { $set: { status } });
   }
-
-  await User.updateOne({ _id: id }, { $set: { status } });
 
   await recordAudit({
     action: status === "deactivated" ? "user_deactivated" : "user_reactivated",

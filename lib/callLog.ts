@@ -11,6 +11,7 @@ import {
   type SessionUser,
 } from "@/lib/session";
 import { CALL_OUTCOMES, type CallOutcome } from "@/lib/constants";
+import { callText, MAX_ENTRY_LENGTH, parseCallMinutes } from "@/lib/activityEntries";
 import { formatDateUTC } from "@/lib/formatDate";
 
 export type CallRecordKind = "leads" | "customers";
@@ -41,22 +42,20 @@ export async function handleCallLog(
   const body = await request.json().catch(() => ({}));
   const outcome = body.outcome as CallOutcome;
   const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-  const durationRaw = body.durationMinutes;
 
   if (!(CALL_OUTCOMES as readonly string[]).includes(outcome)) {
     return NextResponse.json({ error: "A valid outcome is required" }, { status: 400 });
   }
 
-  let durationMinutes: number | null = null;
-  if (durationRaw !== undefined && durationRaw !== null && durationRaw !== "") {
-    const n = Number(durationRaw);
-    if (!Number.isFinite(n) || n < 0 || n > 24 * 60) {
-      return NextResponse.json(
-        { error: "Duration must be a number of minutes between 0 and 1440" },
-        { status: 400 }
-      );
-    }
-    durationMinutes = Math.round(n);
+  const durationMinutes = parseCallMinutes(body.durationMinutes);
+  if (durationMinutes === undefined) {
+    return NextResponse.json(
+      { error: "Duration must be a number of minutes between 0 and 1440" },
+      { status: 400 }
+    );
+  }
+  if (notes.length > MAX_ENTRY_LENGTH) {
+    return NextResponse.json({ error: `The notes are too long (${MAX_ENTRY_LENGTH} characters at most).` }, { status: 400 });
   }
 
   const record = await findScoped(kind, id, user);
@@ -68,13 +67,9 @@ export async function handleCallLog(
 
   // The outcome leads the text so the entry still reads correctly anywhere
   // the raw string is shown (dashboard recent activity, for instance).
-  const parts: string[] = [outcome];
-  if (durationMinutes !== null) parts.push(`${durationMinutes} min`);
-  const summary = parts.join(" · ");
-
   record.activityLog.push({
     type: "call",
-    text: notes ? `${summary} — ${notes}` : summary,
+    text: callText(outcome, durationMinutes, notes),
     date: new Date(),
     by: user.id as never,
     outcome,

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { Customer } from "@/models/Customer";
 import { getSessionUser, customerScopeFilter, requireRecordOwnership } from "@/lib/session";
-import { ACTIVITY_TYPES } from "@/lib/constants";
+import { MAX_ENTRY_LENGTH } from "@/lib/activityEntries";
 
 export async function POST(
   request: NextRequest,
@@ -22,13 +22,20 @@ export async function POST(
 
   const body = await request.json();
 
-  if (!ACTIVITY_TYPES.includes(body.type) || !body.text) {
+  // Only what a person writes. Stage changes come from the edit route and
+  // calls from /calls; accepting them here would let anyone forge history.
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!["note", "email"].includes(body.type) || !text) {
     return NextResponse.json({ error: "Invalid activity" }, { status: 400 });
+  }
+  if (text.length > MAX_ENTRY_LENGTH) {
+    return NextResponse.json({ error: `This is too long (${MAX_ENTRY_LENGTH} characters at most).` }, { status: 400 });
   }
 
   customer.activityLog.push({
     type: body.type,
-    text: body.text,
+    text,
+    manual: true,
     date: new Date(),
     by: user.id,
   });

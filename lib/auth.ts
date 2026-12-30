@@ -74,6 +74,7 @@ export const authOptions: AuthOptions = {
           email: user.email,
           role: user.role,
           mustChangePassword: user.mustChangePassword,
+          sessionVersion: user.sessionVersion ?? 0,
         };
       },
     }),
@@ -84,6 +85,7 @@ export const authOptions: AuthOptions = {
         token.id = user.id;
         token.role = user.role;
         token.mustChangePassword = user.mustChangePassword;
+        token.sessionVersion = user.sessionVersion;
         return token;
       }
 
@@ -103,7 +105,7 @@ export const authOptions: AuthOptions = {
         // stays absent and is distinguishable from a deliberate empty array.
         const dbUser = await User.findById(
           token.id,
-          "name role mustChangePassword status permissions"
+          "name role mustChangePassword status permissions sessionVersion"
         ).lean();
 
         // Deleted or deactivated: strip the token to nothing. The session
@@ -112,7 +114,10 @@ export const authOptions: AuthOptions = {
         // takes effect on the very next request instead of waiting for the
         // JWT to expire. This costs no extra query: the re-read below was
         // already happening on every call.
-        if (!dbUser || dbUser.status === "deactivated") {
+        //
+        // The same for a session opened before the sign-in email was changed.
+        const outdated = (dbUser?.sessionVersion ?? 0) !== (token.sessionVersion ?? 0);
+        if (!dbUser || dbUser.status === "deactivated" || outdated) {
           return {};
         }
 

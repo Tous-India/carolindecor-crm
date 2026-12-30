@@ -2,6 +2,9 @@
 
 import { SelectField } from "@/components/SelectField";
 import { useState } from "react";
+import { signOut, useSession } from "next-auth/react";
+import { usePermissions } from "@/components/permissions/PermissionsProvider";
+import { clearResourceCache } from "@/lib/useCachedResource";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { ROLES, ROLE_LABELS, type Role } from "@/lib/constants";
@@ -9,10 +12,11 @@ import type { TeamMember } from "@/lib/types";
 import { MODAL_SHEET } from "@/lib/modalCard";
 
 /**
- * Edit a member's name and role.
+ * Edit a member's name, role and sign-in email.
  *
- * Email is read-only: it's the login identity and the key other records join
- * on, so changing it here would silently orphan an account.
+ * Only Admin may change the email. It is what the member signs in with, so
+ * the server ends their open sessions; changing your own signs you out, and
+ * asks for the address twice and your password first.
  *
  * Changing the role does NOT change access on its own — the role is a
  * template. The checkbox is the only thing that rewrites permissions, and it
@@ -42,19 +46,36 @@ function EditMemberForm({
   const [name, setName] = useState(member.name);
   const [role, setRole] = useState<Role>(member.role);
   const [resetPermissions, setResetPermissions] = useState(false);
+  const [email, setEmail] = useState(member.email);
+  const [emailAgain, setEmailAgain] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { can } = usePermissions();
+  const { data: session } = useSession();
+  const canChangeEmail = can("permissions.manage");
+  const isMe = member._id === session?.user?.id;
   const roleChanged = role !== member.role;
+  const emailChanged = email.trim().toLowerCase() !== member.email;
 
   async function save() {
+    if (isMe && emailChanged && emailAgain.trim().toLowerCase() !== email.trim().toLowerCase()) {
+      setError("The two email addresses are not the same.");
+      return;
+    }
     setSaving(true);
     setError(null);
 
     const res = await fetch(`/api/team/${member._id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, role, resetPermissions: resetPermissions && roleChanged }),
+      body: JSON.stringify({
+        name,
+        role,
+        resetPermissions: resetPermissions && roleChanged,
+        ...(emailChanged ? { email, currentPassword: isMe ? currentPassword : undefined } : {}),
+      }),
     });
     setSaving(false);
 
@@ -64,8 +85,18 @@ function EditMemberForm({
       return;
     }
 
+    if (isMe && emailChanged) {
+      // This session has just been ended. Leave cleanly, as Sign out does.
+      clearResourceCache();
+      await signOut({ redirect: false }).catch(() => {});
+      window.location.href = "/login";
+      return;
+    }
     const data = await res.json();
-    onSaved(data.member, `${data.member.name} updated`);
+    onSaved(
+      data.member,
+      emailChanged ? `Email changed. ${data.member.name} must sign in again with it.` : `${data.member.name} updated`
+    );
   }
 
   const inputClass =
@@ -105,14 +136,57 @@ function EditMemberForm({
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-ink">Email</label>
+              <label htmlFor="member-email" className="mb-1 block text-sm font-medium text-ink">
+                Email
+              </label>
               <input
-                value={member.email}
-                readOnly
-                aria-label="Email (read-only)"
-                className={`${inputClass} cursor-not-allowed bg-sidebar/40 text-ink-secondary`}
+                id="member-email"
+                type="email"
+                autoComplete="off"
+                value={email}
+                readOnly={!canChangeEmail}
+                onChange={(e) => setEmail(e.target.value)}
+                className={`${inputClass} ${canChangeEmail ? "" : "cursor-not-allowed bg-sidebar/40 text-ink-secondary"}`}
               />
+              {emailChanged && (
+                <p className="mt-1 text-xs text-ink-secondary">
+                  {isMe
+                    ? "You will be signed out and must sign in with the new email."
+                    : `${member.name} will be signed out and must sign in with the new email. The password stays the same.`}
+                </p>
+              )}
             </div>
+
+            {isMe && emailChanged && (
+              <>
+                <div>
+                  <label htmlFor="member-email-again" className="mb-1 block text-sm font-medium text-ink">
+                    New email again
+                  </label>
+                  <input
+                    id="member-email-again"
+                    type="email"
+                    autoComplete="off"
+                    value={emailAgain}
+                    onChange={(e) => setEmailAgain(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="member-password" className="mb-1 block text-sm font-medium text-ink">
+                    Your current password
+                  </label>
+                  <input
+                    id="member-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+              </>
+            )}
 
             <div>
               <label htmlFor="member-role" className="mb-1 block text-sm font-medium text-ink">
@@ -124,11 +198,14 @@ function EditMemberForm({
                   value={role}
                   onValueChange={(v) => setRole(v as Role)}
                   triggerClassName="h-10"
+                  disabled={isMe}
                   options={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
                 />
               </div>
               <p className="mt-1 text-xs text-ink-secondary">
-                The role is a template. Changing it alone doesn&rsquo;t change what they can do.
+                {isMe
+                  ? "You can't change your own role. Ask another Admin."
+                  : "The role is a template. Changing it alone doesn't change what they can do."}
               </p>
             </div>
 
@@ -164,7 +241,7 @@ function EditMemberForm({
             <button
               type="button"
               onClick={save}
-              disabled={saving || !name.trim()}
+              disabled={saving || !name.trim() || !email.trim() || (isMe && emailChanged && !currentPassword)}
               className="rounded-brand gradient-primary px-3.5 py-2 text-sm font-medium text-white"
             >
               {saving ? "Saving..." : "Save changes"}

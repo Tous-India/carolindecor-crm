@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import mongoose, { type ClientSession } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
 import { Lead } from "@/models/Lead";
@@ -7,17 +9,28 @@ import { getSessionUser } from "@/lib/session";
 import { ROLES, UNASSIGNED_OWNER } from "@/lib/constants";
 import { requirePermission } from "@/lib/permissions.server";
 import { loadRolePermissions } from "@/lib/permissions.server";
-import { assertPermissionsManageSurvives, MANAGE_KEY } from "@/lib/teamGuards";
+import {
+  assertAdminRoleSurvives,
+  assertPermissionsManageSurvives,
+  MANAGE_KEY,
+  withAdminLock,
+  type GuardFailure,
+} from "@/lib/teamGuards";
 import { recordAudit } from "@/lib/audit";
 import { adminIds, createNotifications } from "@/lib/notifications";
 
 /**
- * Edit a member's name and/or role.
+ * Edit a member's name, role and/or sign-in email.
  *
  * Roles are templates now, so changing one does NOT change access on its own.
  * The caller may pass `resetPermissions: true` to also apply the new role's
  * template — that is the only thing that touches their permissions, and it
  * still has to clear the lockout guard.
+ *
+ * The email needs permissions.manage on top: whoever sets it can then reset
+ * the password by email, and so sign in as that person. Changing it ends the
+ * member's sessions and any reset link already sent. Changing your own also
+ * needs your password, because a mistake would lock you out.
  */
 export async function PATCH(
   request: NextRequest,
@@ -35,7 +48,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid role" }, { status: 400 });
   }
 
-  const target = await User.findById(id, "name role status permissions email");
+  const target = await User.findById(id, "name role status permissions email passwordHash");
   if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const update: Record<string, unknown> = {};
@@ -46,32 +59,97 @@ export async function PATCH(
     update.name = name;
   }
 
-  if (body.role) update.role = body.role;
+  if (body.role && body.role !== target.role) {
+    if (id === user!.id) {
+      return NextResponse.json({ error: "You can't change your own role. Ask another Admin." }, { status: 400 });
+    }
+    update.role = body.role;
+  }
+
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : target.email;
+  const emailChanged = email !== target.email;
+  if (emailChanged) {
+    const notAllowed = await requirePermission(user, MANAGE_KEY);
+    if (notAllowed) return notAllowed;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+    }
+    if (await User.exists({ email, _id: { $ne: id } })) return emailTaken();
+    if (id === user!.id) {
+      const password = typeof body.currentPassword === "string" ? body.currentPassword : "";
+      if (!password || !(await bcrypt.compare(password, target.passwordHash))) {
+        return NextResponse.json({ error: "Enter your current password to change your own email." }, { status: 400 });
+      }
+    }
+    update.email = email;
+    update.$inc = { sessionVersion: 1 };
+    update.$unset = { resetToken: 1, resetTokenExpiry: 1 };
+  }
 
   // Only an explicit opt-in rewrites permissions. A role change on its own is
   // a label change — the whole point of templates.
   if (body.resetPermissions && body.role) {
     const templates = await loadRolePermissions();
-    const next = [...(templates[body.role as keyof typeof templates] ?? [])];
-
-    const guard = await assertPermissionsManageSurvives({
-      targetUserId: id,
-      actingUserId: user!.id,
-      targetWillHoldManage: next.includes(MANAGE_KEY),
-      action: "remove",
-    });
-    if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
-
-    update.permissions = next;
+    update.permissions = [...(templates[body.role as keyof typeof templates] ?? [])];
   }
 
-  const member = await User.findByIdAndUpdate(id, update, {
-    new: true,
-    projection: "name email role status permissions",
-  });
+  const nextPermissions = update.permissions as string[] | undefined;
+  const lockoutGuard = async (session: ClientSession): Promise<GuardFailure | null> =>
+    (update.role ? await assertAdminRoleSurvives(target, "change the role of", session) : null) ??
+    (nextPermissions
+      ? await assertPermissionsManageSurvives({
+          targetUserId: id,
+          actingUserId: user!.id,
+          targetWillHoldManage: nextPermissions.includes(MANAGE_KEY),
+          action: "remove",
+          session,
+        })
+      : null);
+
+  let member;
+  try {
+    const guarded = !!update.role || !!nextPermissions;
+    const save = async (session: ClientSession) => {
+      const guard = guarded ? await lockoutGuard(session) : null;
+      if (guard) return guard;
+      const saved = await User.findOneAndUpdate(
+        // The email as it was read, so two changes at once can't both win.
+        { _id: id, email: target.email },
+        update,
+        { session, returnDocument: "after", projection: "name email role status permissions" }
+      );
+      if (saved && emailChanged) {
+        await recordAudit(
+          {
+            action: "member_email_changed",
+            actor: { id: user!.id, email: user!.email ?? "" },
+            target: { id, email },
+            detail: `Sign-in email of ${target.name} changed from ${target.email} to ${email}.`,
+          },
+          session
+        );
+      }
+      return saved;
+    };
+    const result = await (guarded ? withAdminLock(save) : mongoose.connection.transaction(save));
+    if (result && "error" in result) {
+      return NextResponse.json({ error: result.error }, { status: (result as GuardFailure).status });
+    }
+    member = result;
+  } catch (err) {
+    // Someone took the address between the check above and the save.
+    if ((err as { code?: number }).code === 11000) return emailTaken();
+    throw err;
+  }
+  if (!member) {
+    return NextResponse.json({ error: "Someone else just changed this member. Reload and try again." }, { status: 409 });
+  }
 
   return NextResponse.json({ member });
 }
+
+const emailTaken = () =>
+  NextResponse.json({ error: "Another member already uses this email." }, { status: 409 });
 
 export async function DELETE(
   _request: NextRequest,
@@ -98,14 +176,6 @@ export async function DELETE(
   // This one still BLOCKS — unlike the ownership guard below it, losing the
   // last permissions.manage holder can't be undone by an admin afterwards,
   // because there would be no admin able to.
-  const guard = await assertPermissionsManageSurvives({
-    targetUserId: id,
-    actingUserId: user.id,
-    targetWillHoldManage: false,
-    action: "remove",
-  });
-  if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
-
   // Owning records no longer blocks removal. The records are unassigned and
   // left for an admin to pick up: refusing to remove a departed member until
   // someone hand-reassigns their whole book meant the account stayed live,
@@ -115,14 +185,24 @@ export async function DELETE(
   // One updateMany per collection, not a loop — the count of owned records is
   // unbounded and per-record writes would make removal slower the longer
   // someone worked here.
-  const [leadResult, customerResult] = await Promise.all([
-    Lead.updateMany({ owner: id }, { $set: { owner: null } }),
-    Customer.updateMany({ owner: id }, { $set: { owner: null } }),
-  ]);
-  const unassignedLeads = leadResult.modifiedCount ?? 0;
-  const unassignedCustomers = customerResult.modifiedCount ?? 0;
-
-  await User.deleteOne({ _id: id });
+  const outcome = await withAdminLock(async (session) => {
+    const guard =
+      (await assertPermissionsManageSurvives({
+        targetUserId: id,
+        actingUserId: user.id,
+        targetWillHoldManage: false,
+        action: "remove",
+        session,
+      })) ?? (await assertAdminRoleSurvives(target, "remove", session));
+    if (guard) return { guard };
+    // One after another: a transaction can't run two at once.
+    const leads = await Lead.updateMany({ owner: id }, { $set: { owner: null } }, { session });
+    const customers = await Customer.updateMany({ owner: id }, { $set: { owner: null } }, { session });
+    await User.deleteOne({ _id: id }, { session });
+    return { leads: leads.modifiedCount ?? 0, customers: customers.modifiedCount ?? 0 };
+  });
+  if (outcome.guard) return NextResponse.json({ error: outcome.guard.error }, { status: outcome.guard.status });
+  const { leads: unassignedLeads, customers: unassignedCustomers } = outcome;
 
   // Only the non-zero halves. Printing both gave "0 leads and 3 customers",
   // which announces a zero nobody needs and reads as a bug.

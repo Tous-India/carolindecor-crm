@@ -2,7 +2,9 @@
 
 import { SelectField, toOptions } from "@/components/SelectField";
 import { RequiredMark } from "@/components/RequiredMark";
-import { CITIES, CITY_OTHER, SECTORS, SECTOR_OTHER } from "@/lib/constants";
+import { useLists } from "@/components/providers/SettingsProvider";
+import { formValues } from "@/lib/lists";
+import { CITY_OTHER, SECTOR_OTHER } from "@/lib/constants";
 import { formatCurrency } from "@/lib/format";
 import { cityLabel, sectorLabel } from "@/lib/recordFields";
 import type { SiteFields as SiteRecord } from "@/lib/types";
@@ -56,6 +58,7 @@ export function SiteFieldInputs({
   /** The lead is being moved to Won, which needs the value. */
   dealValueRequired?: boolean;
 }) {
+  const lists = useLists();
   function text(
     key: keyof SiteForm,
     label: string,
@@ -94,7 +97,7 @@ export function SiteFieldInputs({
             ariaLabel="Sector / society"
             value={form.sector}
             onValueChange={(sector) => onChange({ sector })}
-            options={[{ value: "", label: "Not set" }, ...toOptions(SECTORS)]}
+            options={[{ value: "", label: "Not set" }, ...toOptions(formValues(lists, "sector", form.sector))]}
             triggerClassName="h-10"
           />
         </div>
@@ -106,7 +109,7 @@ export function SiteFieldInputs({
             ariaLabel="City"
             value={form.city}
             onValueChange={(city) => onChange({ city })}
-            options={[{ value: "", label: "Not set" }, ...toOptions(CITIES)]}
+            options={[{ value: "", label: "Not set" }, ...toOptions(formValues(lists, "city", form.city))]}
             triggerClassName="h-10"
           />
         </div>

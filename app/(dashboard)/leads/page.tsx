@@ -20,13 +20,8 @@ import { useStageOutcome } from "@/components/leads/StageOutcomeDialog";
 import { LeadBulkBar } from "@/components/leads/LeadBulkBar";
 import { useBulkSelection } from "@/components/useBulkSelection";
 import {
-  CITIES,
   CLIENT_TYPES,
   FILTERABLE_STAGES,
-  INTERESTED_IN_OPTIONS,
-  LOST_REASONS,
-  SECTORS,
-  SOURCES,
   UNASSIGNED_LABEL,
   UNASSIGNED_OWNER,
   STAGE_BG,
@@ -37,6 +32,8 @@ import { ExportDialog } from "@/components/ExportDialog";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
 import { ImportDialog } from "@/components/leads/ImportDialog";
 import { onLeadCreated } from "@/lib/leadEvents";
+import { filterOptions } from "@/lib/lists";
+import { useLists } from "@/components/providers/SettingsProvider";
 import { useCachedResource } from "@/lib/useCachedResource";
 import { fetchJson } from "@/lib/fetchJson";
 import { LoadError } from "@/components/LoadError";
@@ -84,6 +81,7 @@ const DETAILS_OPTIONS = [
 ];
 
 export default function AllLeadsPage() {
+  const lists = useLists();
   const { can } = usePermissions();
   // Owner column/filter follow read breadth; the reassign dropdown needs the
   // roster, which only team.reassign grants.
@@ -557,7 +555,7 @@ export default function AllLeadsPage() {
             ariaLabel="Filter by source"
             value={filters.source}
             onValueChange={(v) => updateFilter("source", v)}
-            options={toOptions(SOURCES, "All sources")}
+            options={filterOptions(lists, "source", "All sources")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -575,7 +573,7 @@ export default function AllLeadsPage() {
             ariaLabel="Filter by interest"
             value={filters.interestedIn}
             onValueChange={(v) => updateFilter("interestedIn", v)}
-            options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+            options={filterOptions(lists, "interestedIn", "Interested in (any)")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -584,7 +582,7 @@ export default function AllLeadsPage() {
             ariaLabel="Filter by city"
             value={filters.city}
             onValueChange={(v) => updateFilter("city", v)}
-            options={toOptions(CITIES, "All cities")}
+            options={filterOptions(lists, "city", "All cities")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -593,7 +591,7 @@ export default function AllLeadsPage() {
             ariaLabel="Filter by sector or society"
             value={filters.sector}
             onValueChange={(v) => updateFilter("sector", v)}
-            options={toOptions(SECTORS, "All sectors / societies")}
+            options={filterOptions(lists, "sector", "All sectors / societies")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -602,7 +600,7 @@ export default function AllLeadsPage() {
             ariaLabel="Filter by lost reason"
             value={filters.lostReason}
             onValueChange={(v) => updateFilter("lostReason", v)}
-            options={toOptions(LOST_REASONS, "Any lost reason")}
+            options={filterOptions(lists, "lostReason", "Any lost reason")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -833,7 +831,7 @@ export default function AllLeadsPage() {
                           ariaLabel="Source"
                           value={draftFilters.source}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, source: v }))}
-                          options={toOptions(SOURCES, "All sources")}
+                          options={filterOptions(lists, "source", "All sources")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>
@@ -857,7 +855,7 @@ export default function AllLeadsPage() {
                           ariaLabel="Interested in"
                           value={draftFilters.interestedIn}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, interestedIn: v }))}
-                          options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+                          options={filterOptions(lists, "interestedIn", "Interested in (any)")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>
@@ -869,7 +867,7 @@ export default function AllLeadsPage() {
                           ariaLabel="City"
                           value={draftFilters.city}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, city: v }))}
-                          options={toOptions(CITIES, "All cities")}
+                          options={filterOptions(lists, "city", "All cities")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>
@@ -881,7 +879,7 @@ export default function AllLeadsPage() {
                           ariaLabel="Sector / Society"
                           value={draftFilters.sector}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, sector: v }))}
-                          options={toOptions(SECTORS, "All sectors / societies")}
+                          options={filterOptions(lists, "sector", "All sectors / societies")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>
@@ -893,7 +891,7 @@ export default function AllLeadsPage() {
                           ariaLabel="Lost Reason"
                           value={draftFilters.lostReason}
                           onValueChange={(v) => setDraftFilters((f) => ({ ...f, lostReason: v }))}
-                          options={toOptions(LOST_REASONS, "Any lost reason")}
+                          options={filterOptions(lists, "lostReason", "Any lost reason")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>

@@ -8,6 +8,8 @@ import { indiaDayRange } from "@/lib/dateRange";
 import { messageSentFilter } from "@/lib/messageSent";
 import { leadIdsSharingMobile } from "@/lib/sharedMobile.server";
 import { NOT_SPAM, ONLY_SPAM } from "@/lib/spamFilter";
+import { findOption, type ListKey } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { UNASSIGNED_OWNER } from "@/lib/constants";
 
 /**
@@ -25,6 +27,22 @@ function andInto(filter: Record<string, unknown>, clause: Record<string, unknown
   filter.$and = [...((filter.$and as unknown[]) ?? []), clause];
 }
 
+/** Which of these a filter can be, and the list each comes from. */
+const LIST_FILTERS = ["source", "interestedIn", "city", "sector", "lostReason"] as const satisfies ListKey[];
+
+/**
+ * The values asked for. One since renamed, from a tab or a bookmark opened
+ * before, finds the records under their new name.
+ */
+async function listFilterValues(params: URLSearchParams) {
+  const asked = LIST_FILTERS.filter((key) => params.get(key));
+  if (!asked.length) return {};
+  const lists = await getLists();
+  const out: Partial<Record<(typeof LIST_FILTERS)[number], string>> = {};
+  for (const key of asked) out[key] = findOption(lists, key, params.get(key)!)?.value ?? params.get(key)!;
+  return out;
+}
+
 /** "spam" for the Spam view, otherwise the normal working list. */
 export function leadView(params: URLSearchParams): "spam" | "list" {
   return params.get("view") === "spam" ? "spam" : "list";
@@ -37,14 +55,13 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
 
   const stage = params.get("stage");
   if (stage) filter.stage = stage;
-  for (const key of ["source", "clientType", "interestedIn", "city", "sector"] as const) {
-    const value = params.get(key);
-    if (value) filter[key] = value;
-  }
+  const clientType = params.get("clientType");
+  if (clientType) filter.clientType = clientType;
+  const { lostReason, ...fromLists } = await listFilterValues(params);
+  Object.assign(filter, fromLists);
 
   // A reopened lead keeps its old reason (see lib/leadStage), so the reason
   // only counts on a lead that is Lost now.
-  const lostReason = params.get("lostReason");
   if (lostReason) {
     filter.lostReason = lostReason;
     if (!stage) filter.stage = "Lost";
@@ -112,12 +129,10 @@ export async function buildCustomerListFilter(user: SessionUser, params: URLSear
 
   // Matches if the array contains the value — Mongo treats an equality test
   // on an array as "contains".
-  const interestedIn = params.get("interestedIn");
+  const { interestedIn, city, sector } = await listFilterValues(params);
   if (interestedIn) filter.interestedIn = interestedIn;
-  for (const key of ["city", "sector"] as const) {
-    const value = params.get(key);
-    if (value) filter[key] = value;
-  }
+  if (city) filter.city = city;
+  if (sector) filter.sector = sector;
 
   if (await hasPermission(user, "customers.view_all")) {
     const owner = params.get("owner");

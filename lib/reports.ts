@@ -1,4 +1,5 @@
-import { STAGES, STAGE_FORECAST_PERCENT, UNASSIGNED_LABEL, type Stage } from "@/lib/constants";
+import type { BusinessSettings } from "@/lib/businessSettings";
+import { STAGES, UNASSIGNED_LABEL, type Stage } from "@/lib/constants";
 import { effectiveStage, type MetricLead } from "@/lib/leadMetrics";
 import { indiaDay } from "@/lib/payments";
 import { cityLabel, enquiryDateOf } from "@/lib/recordFields";
@@ -232,10 +233,14 @@ export type ForecastRow = {
 
 /**
  * What the open pipeline is worth today: quotation value × the chance of
- * winning at that stage. Not tied to the report's dates — it is about what
+ * winning at that stage (Settings → Business). Not tied to the report's dates — it is about what
  * is still open. A lead with no quotation adds nothing and is counted apart.
  */
-export function computeForecast(leads: readonly ReportLead[], convertedIds: ReadonlySet<string>) {
+export function computeForecast(
+  leads: readonly ReportLead[],
+  convertedIds: ReadonlySet<string>,
+  percents: BusinessSettings["forecastPercents"]
+) {
   const tally = new Map<Stage, { leads: number; paise: number }>();
   let withoutValue = 0;
   for (const lead of leads) {
@@ -250,7 +255,7 @@ export function computeForecast(leads: readonly ReportLead[], convertedIds: Read
   }
   const rows = STAGES.filter((s): s is Exclude<Stage, "Won" | "Lost"> => s !== "Won" && s !== "Lost").map((stage): ForecastRow => {
     const row = tally.get(stage) ?? { leads: 0, paise: 0 };
-    const percent = STAGE_FORECAST_PERCENT[stage];
+    const percent = percents[stage];
     return {
       stage,
       leads: row.leads,

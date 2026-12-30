@@ -28,6 +28,7 @@ vi.mock("@/lib/notifications", () => ({
   createNotification: async () => {},
   createNotifications: async (...args: unknown[]) => notify(...args),
 }));
+vi.mock("@/lib/settings.server", async () => ({ getLists: async () => (await import("@/lib/lists")).DEFAULT_LISTS }));
 vi.mock("@/lib/permissions.server", () => ({
   hasPermission: async (_u: unknown, key: string) => granted.has(key),
   requirePermission: async () => null,

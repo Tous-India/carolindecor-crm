@@ -21,13 +21,12 @@ import { ExportDialog } from "@/components/ExportDialog";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
 import { ImportDialog } from "@/components/leads/ImportDialog";
 import {
-  CITIES,
   CLIENT_TYPES,
-  INTERESTED_IN_OPTIONS,
-  SECTORS,
   UNASSIGNED_LABEL,
   UNASSIGNED_OWNER,
 } from "@/lib/constants";
+import { filterOptions } from "@/lib/lists";
+import { useLists } from "@/components/providers/SettingsProvider";
 import { useCachedResource } from "@/lib/useCachedResource";
 import { fetchJson } from "@/lib/fetchJson";
 import { LoadError } from "@/components/LoadError";
@@ -44,6 +43,7 @@ import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
 const EMPTY_CUSTOMERS: CustomerClient[] = [];
 
 export default function AllCustomersPage() {
+  const lists = useLists();
   const { can } = usePermissions();
   const canViewAll = can("customers.view_all");
   const canReassign = can("team.reassign");
@@ -330,7 +330,7 @@ export default function AllCustomersPage() {
             ariaLabel="Filter by interest"
             value={filters.interestedIn}
             onValueChange={(v) => updateFilter("interestedIn", v)}
-            options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+            options={filterOptions(lists, "interestedIn", "Interested in (any)")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -339,7 +339,7 @@ export default function AllCustomersPage() {
             ariaLabel="Filter by city"
             value={filters.city}
             onValueChange={(v) => updateFilter("city", v)}
-            options={toOptions(CITIES, "All cities")}
+            options={filterOptions(lists, "city", "All cities")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -348,7 +348,7 @@ export default function AllCustomersPage() {
             ariaLabel="Filter by sector or society"
             value={filters.sector}
             onValueChange={(v) => updateFilter("sector", v)}
-            options={toOptions(SECTORS, "All sectors / societies")}
+            options={filterOptions(lists, "sector", "All sectors / societies")}
             triggerClassName={filterTrigger}
           />
         </div>
@@ -546,7 +546,7 @@ export default function AllCustomersPage() {
                           ariaLabel="Interested in"
                           value={draft.interestedIn}
                           onValueChange={(v) => setDraft((d) => ({ ...d, interestedIn: v }))}
-                          options={toOptions(INTERESTED_IN_OPTIONS, "Interested in (any)")}
+                          options={filterOptions(lists, "interestedIn", "Interested in (any)")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>
@@ -558,7 +558,7 @@ export default function AllCustomersPage() {
                           ariaLabel="City"
                           value={draft.city}
                           onValueChange={(v) => setDraft((f) => ({ ...f, city: v }))}
-                          options={toOptions(CITIES, "All cities")}
+                          options={filterOptions(lists, "city", "All cities")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>
@@ -570,7 +570,7 @@ export default function AllCustomersPage() {
                           ariaLabel="Sector / Society"
                           value={draft.sector}
                           onValueChange={(v) => setDraft((f) => ({ ...f, sector: v }))}
-                          options={toOptions(SECTORS, "All sectors / societies")}
+                          options={filterOptions(lists, "sector", "All sectors / societies")}
                           triggerClassName={sheetTrigger}
                         />
                       </div>

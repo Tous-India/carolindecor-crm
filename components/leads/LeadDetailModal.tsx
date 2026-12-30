@@ -438,6 +438,13 @@ export function LeadDetailModal({
 
                       <ActivityTimeline
                         entries={lead.activityLog}
+                        url={`/api/leads/${lead._id}/activity`}
+                        owner={lead.owner}
+                        editAnyKey="leads.edit_any"
+                        onChanged={(change) => {
+                          setLead((l) => (l ? { ...l, ...change } : l));
+                          onChanged?.();
+                        }}
                         note={note}
                         onNoteChange={setNote}
                         onSubmitNote={handleAddNote}

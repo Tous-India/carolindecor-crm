@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import type { Types } from "mongoose";
 import { connectDB } from "@/lib/db";
+import { visibleValues } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { Lead } from "@/models/Lead";
 import { User } from "@/models/User";
 import { adminIds, createNotifications } from "@/lib/notifications";
-import type { InterestedIn } from "@/lib/constants";
+import { INTAKE_INTERESTS } from "@/lib/websiteInterests";
 import { normalisePhone } from "@/lib/phone";
 import { detectSpam } from "@/lib/spam";
 import { findDuplicateRecords } from "@/lib/duplicates.server";
@@ -75,21 +77,6 @@ function secretMatches(provided: string, expected: string) {
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
-
-/**
- * The website's "I'm Interested In" dropdown is coarser than the CRM's
- * fourteen layouts, and deliberately so — someone filling in a contact form
- * has not chosen between an L-shape and an island yet.
- *
- * So it only maps where the answer is unambiguous. "Modular Kitchen" tells
- * you nothing about WHICH kitchen, and guessing one would put a fact in the
- * record that the customer never said. The raw answer is written to the
- * activity note below instead, where it reads as what it is: something they
- * mentioned, for the salesperson to firm up on the call.
- */
-const INTEREST_MAP: Record<string, InterestedIn[]> = {
-  "TV Unit / Vanity": ["TV Unit", "Bathroom Vanity"],
-};
 
 export async function POST(request: NextRequest) {
   const expected = process.env.LEAD_INTAKE_API_KEY;
@@ -212,6 +199,11 @@ export async function POST(request: NextRequest) {
     note.text += `\nPossible duplicate: this number matches an existing ${duplicateOf.kind}.`;
   }
 
+  // The website's own wording first; otherwise an answer that is exactly an
+  // option in the CRM's list, for one Admin adds under the website's name.
+  const listed = INTAKE_INTERESTS[interest] ? [] : visibleValues(await getLists(), "interestedIn");
+  const interestedIn = INTAKE_INTERESTS[interest] ?? listed.filter((v) => v === interest);
+
   const lead = await Lead.create({
     name,
     // The bare ten digits when the number is recognisable; otherwise what was
@@ -220,7 +212,7 @@ export async function POST(request: NextRequest) {
     email: email || undefined,
     source: "Website",
     stage: "New",
-    interestedIn: INTEREST_MAP[interest] ?? [],
+    interestedIn,
     // Left unassigned on purpose. Nobody has picked this up yet, and the
     // Unassigned filter plus the dashboard count are what make that visible
     // — quietly handing it to the admin would hide a lead nobody is working.

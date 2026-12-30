@@ -18,18 +18,23 @@ export async function recordAudit(input: {
   actor: { id: string; email: string };
   target: { id: string; email: string };
   detail?: string;
-}) {
-  return AuditLog.create({
-    action: input.action,
-    actor: input.actor.id,
-    actorEmail: input.actor.email,
-    target: input.target.id,
-    targetEmail: input.target.email,
-    detail: input.detail ?? "",
-  });
+}, session?: ClientSession) {
+  await AuditLog.create(
+    [
+      {
+        action: input.action,
+        actor: input.actor.id,
+        actorEmail: input.actor.email,
+        target: input.target.id,
+        targetEmail: input.target.email,
+        detail: input.detail ?? "",
+      },
+    ],
+    { session }
+  );
 }
 
-const DELETE_ACTION: Record<AuditRecordKind, AuditAction> = {
+const DELETE_ACTION: Record<Exclude<AuditRecordKind, "setting">, AuditAction> = {
   lead: "lead_deleted",
   customer: "customer_deleted",
   project: "project_deleted",
@@ -43,7 +48,7 @@ const DELETE_ACTION: Record<AuditRecordKind, AuditAction> = {
  * left to read a name from. Like recordAudit, a failure is not swallowed.
  */
 export async function recordDeletions(input: {
-  kind: AuditRecordKind;
+  kind: keyof typeof DELETE_ACTION;
   actor: { id: string; email?: string | null };
   records: { id: unknown; label: string; detail?: string }[];
 }, session?: ClientSession) {
@@ -68,7 +73,7 @@ export async function recordProjectEvent(
   input: {
     action: Extract<
       AuditAction,
-      "payment_recorded" | "payment_cancelled" | "contract_changed" | "handover_date_cleared"
+      "payment_recorded" | "payment_edited" | "payment_cancelled" | "contract_changed" | "handover_date_cleared"
     >;
     actor: { id: string; email?: string | null };
     project: Types.ObjectId | string;
@@ -86,6 +91,59 @@ export async function recordProjectEvent(
         recordKind: "project",
         recordId: input.project,
         recordLabel: input.label,
+        detail: input.detail,
+      },
+    ],
+    { session }
+  );
+}
+
+/** A change under Settings → Lists or Settings → Business, saved with the change itself. */
+export async function recordSettingsChange(
+  input: {
+    action: Extract<AuditAction, "list_changed" | "business_settings_changed">;
+    actor: { id: string; email?: string | null };
+    setting: unknown;
+    detail: string;
+  },
+  session?: ClientSession
+) {
+  await AuditLog.create(
+    [
+      {
+        action: input.action,
+        actor: input.actor.id,
+        actorEmail: input.actor.email || "(unknown)",
+        recordKind: "setting",
+        recordId: input.setting as Types.ObjectId,
+        recordLabel: "Settings",
+        detail: input.detail,
+      },
+    ],
+    { session }
+  );
+}
+
+/** An edited or deleted note or call. `detail` keeps the text it had. */
+export async function recordActivityChange(
+  input: {
+    action: Extract<AuditAction, "activity_edited" | "activity_deleted">;
+    actor: { id: string; email?: string | null };
+    kind: "lead" | "customer";
+    record: { id: unknown; label: string };
+    detail: string;
+  },
+  session?: ClientSession
+) {
+  await AuditLog.create(
+    [
+      {
+        action: input.action,
+        actor: input.actor.id,
+        actorEmail: input.actor.email || "(unknown)",
+        recordKind: input.kind,
+        recordId: input.record.id as Types.ObjectId,
+        recordLabel: input.record.label,
         detail: input.detail,
       },
     ],

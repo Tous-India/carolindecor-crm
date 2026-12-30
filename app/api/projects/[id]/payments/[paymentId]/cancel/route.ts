@@ -11,7 +11,8 @@ import { formatDateUTC } from "@/lib/formatDate";
 
 /**
  * The only way to take a payment out of the totals. The record stays, marked
- * with who cancelled it, when and why; there is no edit or delete route.
+ * with who cancelled it, when and why, and can no longer be edited; there is
+ * no delete route.
  */
 export async function POST(
   request: NextRequest,

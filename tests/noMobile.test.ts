@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_LISTS } from "@/lib/lists";
 import { buildLeadActions } from "@/lib/recordActions";
 import { samePhone, repeatedRowsInFile } from "@/lib/duplicates";
 import { hasPhone } from "@/lib/recordFields";
@@ -49,7 +50,7 @@ describe("every form and the normal importer still need a mobile", () => {
     expect(hasPhone("9876543210") && hasPhone(9876543210)).toBe(true);
   });
   it("the importer names the row", () => {
-    const { valid, errors } = validateRows([{ Name: "A", Source: "Website" }]);
+    const { valid, errors } = validateRows([{ Name: "A", Source: "Website" }], DEFAULT_LISTS);
     expect(valid).toEqual([]);
     expect(errors).toEqual([expect.objectContaining({ message: "Phone is required." })]);
   });

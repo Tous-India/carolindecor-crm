@@ -1,5 +1,6 @@
-import { LOST_REASONS, LOST_REASON_OTHER, STAGES, type LostReason, type Stage } from "@/lib/constants";
-import { parseChoice, parseMoney } from "@/lib/recordFields";
+import { LOST_REASON_OTHER, STAGES, type Stage } from "@/lib/constants";
+import { parseListChoice, type Lists } from "@/lib/lists";
+import { parseMoney } from "@/lib/recordFields";
 
 /**
  * What changing a lead's stage does besides changing the stage.
@@ -56,7 +57,7 @@ export type StageCheck =
   | {
       ok: true;
       /** Fields to write along with the stage. Empty when nothing changes. */
-      set: { lostReason?: LostReason; lostNote?: string; finalDealValue?: number };
+      set: { lostReason?: string; lostNote?: string; finalDealValue?: number };
     }
   | { ok: false; error: string; needs?: "lost" | "won" };
 
@@ -83,19 +84,25 @@ export function checkStageChange(input: {
   stored?: { lostReason?: string | null; finalDealValue?: number | null };
   /** A converted lead counts as Won whatever its stage says. */
   isConverted?: boolean;
+  lists: Lists;
+  /** For an import, which may bring back a reason since hidden. */
+  allowHidden?: boolean;
 }): StageCheck {
-  const { previous, next, given, stored = {}, isConverted = false } = input;
+  const { previous, next, given, stored = {}, isConverted = false, lists, allowHidden } = input;
   if (typeof next !== "string" || !(STAGES as readonly string[]).includes(next)) {
     return { ok: false, error: `Stage must be one of: ${STAGES.join(", ")}.` };
   }
   const entering = previous !== next;
-  const set: { lostReason?: LostReason; lostNote?: string; finalDealValue?: number } = {};
+  const set: { lostReason?: string; lostNote?: string; finalDealValue?: number } = {};
 
   if (next === "Lost") {
     const touched = "lostReason" in given || "lostNote" in given;
     if (entering || touched) {
       const raw = "lostReason" in given || entering ? given.lostReason : stored.lostReason;
-      const reason = parseChoice(raw, LOST_REASONS, "Lost reason");
+      const reason = parseListChoice(raw, lists, "lostReason", "Lost reason", {
+        stored: entering ? null : stored.lostReason,
+        allowHidden,
+      });
       if (!reason.ok) return { ...reason, needs: "lost" };
       if (!reason.value) {
         // An old Lost lead with no reason, saved from a form that sends the

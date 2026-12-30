@@ -1,11 +1,6 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
 import {
-  CITIES,
   CLIENT_TYPES,
-  INTERESTED_IN_OPTIONS,
-  LOST_REASONS,
-  SECTORS,
-  SOURCES,
   SPAM_REASONS,
   STAGES,
 } from "@/lib/constants";
@@ -34,14 +29,16 @@ const LeadSchema = new Schema(
     phoneNormalized: { type: String, index: true },
     email: { type: String, trim: true, lowercase: true },
     clientType: { type: String, enum: CLIENT_TYPES },
-    interestedIn: { type: [String], enum: INTERESTED_IN_OPTIONS, default: [] },
+    // No enum on this or on sector, city, source and lostReason: Admin edits
+    // those lists (lib/lists), and the routes check against them.
+    interestedIn: { type: [String], default: [] },
     // Where the site is, and who sent them. All optional and all added after
     // launch, so older records simply have none of them. The "Other" text is
     // kept only while the matching list says Other — see lib/recordFields.
     address: { type: String, trim: true },
-    sector: { type: String, enum: SECTORS },
+    sector: { type: String },
     sectorOther: { type: String, trim: true },
-    city: { type: String, enum: CITIES },
+    city: { type: String },
     cityOther: { type: String, trim: true },
     architect: { type: String, trim: true },
     referredBy: { type: String, trim: true },
@@ -50,7 +47,7 @@ const LeadSchema = new Schema(
     finalDealValue: { type: Number, default: null },
     // Optional only because the old tracking sheet has leads without one. The
     // forms and the importer still ask for it: see parseLeadSource.
-    source: { type: String, enum: SOURCES },
+    source: { type: String },
     stage: { type: String, enum: STAGES, default: "New" },
     // Set when the stage becomes "Lost", cleared when it moves out.
     lostAt: { type: Date, default: null, index: true },
@@ -61,7 +58,7 @@ const LeadSchema = new Schema(
     // Why it was lost. Required by lib/leadStage on entering Lost, NOT by the
     // schema: leads lost before this existed have no reason and must still
     // save. Kept if the lead is reopened, so only read it while Lost.
-    lostReason: { type: String, enum: LOST_REASONS },
+    lostReason: { type: String },
     lostNote: { type: String, trim: true },
     // The day the client got in touch, when that isn't the day the record was
     // typed in. No default: Mongoose applies defaults to OLD documents as it

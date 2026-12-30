@@ -54,6 +54,9 @@ const s = StyleSheet.create({
     paddingBottom: 10,
     marginBottom: 14,
   },
+  // Beside a long address, which wraps instead of pushing the date off.
+  headLeft: { flex: 1, paddingRight: 20 },
+  date: { flexShrink: 0 },
   brand: { fontSize: 20, fontWeight: 700, lineHeight: 1.2 },
   muted: { color: MUTED },
   section: { fontSize: 11, fontWeight: 700, marginTop: 14, marginBottom: 6 },
@@ -83,17 +86,22 @@ function Cells({ cells }: { cells: string[] }) {
 }
 
 function StatementDocument({ data }: { data: Statement }) {
+  const { company } = data;
+  // The first word in ink and the rest in blue, as the brand is set elsewhere.
+  const [first, ...rest] = company.name.split(" ");
   return (
-    <Document title="Payment statement" author="Carol InDecor" language="en-IN">
+    <Document title="Payment statement" author={company.name} language="en-IN">
       <Page size="A4" style={s.page}>
         <View style={s.head}>
-          <View>
+          <View style={s.headLeft}>
             <Text style={s.brand}>
-              Carol <Text style={{ color: BLUE }}>InDecor</Text>
+              {first} <Text style={{ color: BLUE }}>{rest.join(" ")}</Text>
             </Text>
             <Text style={s.muted}>Payment statement</Text>
+            {company.phone ? <Text style={s.muted}>Phone: {company.phone}</Text> : null}
+            {company.address ? <Text style={s.muted}>{company.address}</Text> : null}
           </View>
-          <Text>Date: {data.date}</Text>
+          <Text style={s.date}>Date: {data.date}</Text>
         </View>
 
         {data.client.map(([label, value]) => (
@@ -150,7 +158,7 @@ function StatementDocument({ data }: { data: Statement }) {
           <Text style={s.value}>{data.nextDue}</Text>
         </View>
 
-        <Text style={s.thanks}>Thank you for choosing Carol InDecor.</Text>
+        {company.thanks ? <Text style={s.thanks}>{company.thanks}</Text> : null}
       </Page>
     </Document>
   );

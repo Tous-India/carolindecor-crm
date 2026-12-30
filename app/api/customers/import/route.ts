@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getLists } from "@/lib/settings.server";
 import { Customer } from "@/models/Customer";
 import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
     : [];
   const ownerByEmail = new Map(owners.map((o) => [String(o.email).toLowerCase(), String(o._id)]));
 
+  const lists = await getLists();
   let imported = 0;
   const failures: { row: number; message: string }[] = [];
 
@@ -51,7 +53,7 @@ export async function POST(request: NextRequest) {
     try {
       const owner = (r.ownerEmail && ownerByEmail.get(r.ownerEmail.toLowerCase())) || user!.id;
       // Checked again: these rows come back from the browser.
-      const site = parseSiteFields(r);
+      const site = parseSiteFields(r, lists, {}, { allowHidden: true });
       if (!site.ok) throw new Error(site.error);
       await Customer.create({
         ...site.value,

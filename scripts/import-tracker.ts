@@ -7,6 +7,7 @@ import path from "node:path";
 import ExcelJS from "exceljs";
 import { connectAndAnnounce, printErrorSafely } from "./announceDb";
 import { NAME_NOT_RECORDED } from "@/lib/constants";
+import { readSavedLists } from "@/lib/lists";
 import { maskPhone } from "@/lib/phone";
 import { planDeals, planLeads, readLeadRows, readPaymentRows, type PlannedLead } from "@/lib/trackerImport";
 
@@ -58,12 +59,14 @@ async function main() {
 
   const { conn, mongoose } = await connectAndAnnounce("tracking sheet import (DRY RUN, reads only)", { access: "read" });
   const people = { projection: { phoneNormalized: 1, sheetKey: 1, phone: 1 } };
-  const [leads, customers, users] = await Promise.all([
+  const [leads, customers, users, settings] = await Promise.all([
     conn.collection("leads").find({}, people).toArray(),
     conn.collection("customers").find({}, people).toArray(),
     conn.collection("users").find({ status: { $ne: "deactivated" } }, { projection: { name: 1 } }).toArray(),
+    conn.collection<{ key: string; value?: unknown }>("settings").find({}).toArray(),
   ]);
   await mongoose.disconnect();
+  const lists = readSavedLists(settings);
 
   const plan = planLeads(
     leadRows,
@@ -71,9 +74,10 @@ async function main() {
       ...leads.map((r) => ({ ...r, kind: "lead" as const })),
       ...customers.map((r) => ({ ...r, kind: "customer" as const })),
     ],
-    users.map((u) => ({ id: String(u._id), name: String(u.name ?? "") }))
+    users.map((u) => ({ id: String(u._id), name: String(u.name ?? "") })),
+    lists
   );
-  const { deals, notShown, dealTotal, receivedTotal } = planDeals(leadRows, paymentRows);
+  const { deals, notShown, dealTotal, receivedTotal } = planDeals(leadRows, paymentRows, lists);
   for (const d of deals) if (!d.wonOn) plan.find((p) => p.row === d.leadRow && p.outcome === "held")?.waitingFor.push("Won date");
 
   // Totals

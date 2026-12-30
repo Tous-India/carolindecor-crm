@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { parseClientType } from "@/lib/clientType";
 import { parseSiteFields } from "@/lib/recordFields";
 import { connectDB } from "@/lib/db";
+import { parseInterestedIn } from "@/lib/lists";
+import { getLists } from "@/lib/settings.server";
 import { Customer } from "@/models/Customer";
 import { Project } from "@/models/Project";
 import { getSessionUser } from "@/lib/session";
@@ -62,8 +64,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: clientType.error }, { status: 400 });
   }
 
-  const site = parseSiteFields(body);
+  const lists = await getLists();
+  const site = parseSiteFields(body, lists);
   if (!site.ok) return NextResponse.json({ error: site.error }, { status: 400 });
+  const interested = parseInterestedIn(body.interestedIn, lists);
+  if (!interested.ok) return NextResponse.json({ error: interested.error }, { status: 400 });
 
   // Same warn-then-confirm flow as leads: a known number returns the matches,
   // and the form resends with allowDuplicate once they've been seen.
@@ -86,7 +91,7 @@ export async function POST(request: NextRequest) {
     phone: body.phone,
     email: body.email,
     clientType: clientType.value,
-    interestedIn: body.interestedIn ?? [],
+    interestedIn: interested.value,
     ...site.value,
     owner,
     createdBy: user.id,

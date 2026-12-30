@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkStageChange } from "@/lib/leadStage";
-import { validateRows, TEMPLATE_EXAMPLE, IMPORT_HEADERS } from "@/lib/importLeads";
+import { DEFAULT_LISTS } from "@/lib/lists";
+import { checkStageChange as check } from "@/lib/leadStage";
+import { validateRows, leadTemplateExample, IMPORT_HEADERS } from "@/lib/importLeads";
 import { SOURCES, STAGES } from "@/lib/constants";
 import { whatsappUrl } from "@/lib/whatsapp";
 
+const checkStageChange = (input: Omit<Parameters<typeof check>[0], "lists">) => check({ ...input, lists: DEFAULT_LISTS });
 const ok = (input: Parameters<typeof checkStageChange>[0]) => checkStageChange(input).ok;
 
 describe("entering Lost", () => {
@@ -56,10 +58,10 @@ it("other stages need nothing, unknown stages are refused", () => {
 });
 
 describe("lead import", () => {
-  const row = (extra: object) => validateRows([{ Name: "A", Phone: "9876543210", Source: "Website", ...extra }]);
+  const row = (extra: object) => validateRows([{ Name: "A", Phone: "9876543210", Source: "Website", ...extra }], DEFAULT_LISTS);
   it("accepts its own template", () => {
-    expect(Object.keys(TEMPLATE_EXAMPLE).sort()).toEqual([...IMPORT_HEADERS].sort());
-    expect(validateRows([TEMPLATE_EXAMPLE]).errors).toEqual([]);
+    expect(Object.keys(leadTemplateExample(DEFAULT_LISTS)).sort()).toEqual([...IMPORT_HEADERS].sort());
+    expect(validateRows([leadTemplateExample(DEFAULT_LISTS)], DEFAULT_LISTS).errors).toEqual([]);
   });
   it("reads the sheet's names for existing sources without adding them", () => {
     expect(["Reference", "architect", "Repeat"].map((Source) => row({ Source }).valid[0].source)).toEqual(["Referral", "Architect / Designer", "Existing Client"]);

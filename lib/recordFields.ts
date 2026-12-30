@@ -1,11 +1,5 @@
-import {
-  CITIES,
-  CITY_OTHER,
-  SECTORS,
-  SECTOR_OTHER,
-  SOURCES,
-  type Source,
-} from "@/lib/constants";
+import { CITY_OTHER, SECTOR_OTHER } from "@/lib/constants";
+import { parseListChoice, type Lists } from "@/lib/lists";
 
 /**
  * Reading the site, referral and value fields a lead and a customer share.
@@ -20,7 +14,10 @@ import {
 
 export type FieldResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** One value from a fixed list. Blank means "no value"; anything else is an error. */
+/**
+ * One value from a list fixed in the code. Blank means "no value"; anything
+ * else is an error. For the lists Admin edits, see parseListChoice.
+ */
 export function parseChoice<T extends string>(
   raw: unknown,
   options: readonly T[],
@@ -41,8 +38,12 @@ export function parseChoice<T extends string>(
  * A lead's source, which every form must give. The one exception is a lead
  * that arrived without one: it can still be edited before anyone knows.
  */
-export function parseLeadSource(raw: unknown, stored?: string | null, isEdit = false): FieldResult<Source | undefined> {
-  const source = parseChoice(raw, SOURCES, "Source");
+export function parseLeadSource(
+  raw: unknown,
+  lists: Lists,
+  { stored, isEdit = false, allowHidden }: { stored?: string | null; isEdit?: boolean; allowHidden?: boolean } = {}
+): FieldResult<string | undefined> {
+  const source = parseListChoice(raw, lists, "source", "Source", { stored, allowHidden });
   if (source.ok && !source.value && (!isEdit || stored)) return { ok: false, error: "Choose a source." };
   return source;
 }
@@ -113,9 +114,9 @@ const TEXT_FIELDS = [
 
 export type SiteFieldValues = Partial<{
   address: string | undefined;
-  sector: (typeof SECTORS)[number] | undefined;
+  sector: string | undefined;
   sectorOther: string | undefined;
-  city: (typeof CITIES)[number] | undefined;
+  city: string | undefined;
   cityOther: string | undefined;
   architect: string | undefined;
   referredBy: string | undefined;
@@ -139,11 +140,14 @@ function parseText(raw: unknown, label: string, max: number): FieldResult<string
  * clears the field.
  *
  * `current` is the stored record on an edit. It is what lets the "Other"
- * text arrive in a request that doesn't repeat the list value beside it.
+ * text arrive in a request that doesn't repeat the list value beside it, and
+ * what lets a record keep an option that has since been hidden.
  */
 export function parseSiteFields(
   body: Record<string, unknown>,
-  current: { sector?: string | null; city?: string | null } = {}
+  lists: Lists,
+  current: { sector?: string | null; city?: string | null } = {},
+  opts: { allowHidden?: boolean } = {}
 ): FieldResult<SiteFieldValues> {
   const out: SiteFieldValues = {};
 
@@ -155,7 +159,8 @@ export function parseSiteFields(
   }
 
   if ("sector" in body || "sectorOther" in body) {
-    const choice = parseChoice("sector" in body ? body.sector : current.sector, SECTORS, "Sector / society");
+    const raw = "sector" in body ? body.sector : current.sector;
+    const choice = parseListChoice(raw, lists, "sector", "Sector / society", { ...opts, stored: current.sector });
     if (!choice.ok) return choice;
     const other = parseText(body.sectorOther, "Sector / society name", 120);
     if (!other.ok) return other;
@@ -167,7 +172,8 @@ export function parseSiteFields(
   }
 
   if ("city" in body || "cityOther" in body) {
-    const choice = parseChoice("city" in body ? body.city : current.city, CITIES, "City");
+    const raw = "city" in body ? body.city : current.city;
+    const choice = parseListChoice(raw, lists, "city", "City", { ...opts, stored: current.city });
     if (!choice.ok) return choice;
     const other = parseText(body.cityOther, "City name", 120);
     if (!other.ok) return other;

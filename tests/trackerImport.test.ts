@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_LISTS } from "@/lib/lists";
 import { planDeals, planLeads, readLeadRows, readPaymentRows } from "@/lib/trackerImport";
 import { trackerWorkbook, utc, type FakeLead, type FakePayment } from "./trackerWorkbook";
 
@@ -7,7 +8,7 @@ const good: FakeLead = {
   "Lead User": "Asha", "Lead Status": "New",
 };
 const plan = (leads: FakeLead[], existing: Parameters<typeof planLeads>[1] = [], users: Parameters<typeof planLeads>[2] = []) =>
-  planLeads(readLeadRows(trackerWorkbook(leads)), existing, users);
+  planLeads(readLeadRows(trackerWorkbook(leads)), existing, users, DEFAULT_LISTS);
 const problems = (over: FakeLead) => {
   const [p] = plan([{ ...good, ...over }]);
   expect(p.lead).toBeNull();
@@ -163,7 +164,7 @@ describe("won deals", () => {
   });
   const deals = (leads: FakeLead[], payments: FakePayment[]) => {
     const book = trackerWorkbook(leads, payments);
-    return planDeals(readLeadRows(book), readPaymentRows(book));
+    return planDeals(readLeadRows(book), readPaymentRows(book), DEFAULT_LISTS);
   };
 
   it("adds up in paise and takes the won date from the first payment", () => {

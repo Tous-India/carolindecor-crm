@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
-import { IMPORT_HEADERS, TEMPLATE_EXAMPLE } from "@/lib/importLeads";
+import { IMPORT_HEADERS, leadTemplateExample } from "@/lib/importLeads";
+import { getLists } from "@/lib/settings.server";
 import { buildCsv, buildXlsx, fileResponse, type Column } from "@/lib/exportFile";
 
 type Row = Record<string, string>;
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
   if (denied) return denied;
 
   const format = request.nextUrl.searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
-  const rows: Row[] = [TEMPLATE_EXAMPLE];
+  const rows: Row[] = [leadTemplateExample(await getLists())];
 
   const body =
     format === "xlsx" ? await buildXlsx(rows, COLUMNS, "Leads") : buildCsv(rows, COLUMNS);

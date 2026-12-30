@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getLists } from "@/lib/settings.server";
 import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
   }
 
   await connectDB();
-  const { valid, errors } = validateRows(raw);
+  const { valid, errors } = validateRows(raw, await getLists());
 
   // Owner is matched by email; anything blank or unmatched falls to the
   // importing user, and the preview says which so it isn't a surprise.

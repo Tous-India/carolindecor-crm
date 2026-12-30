@@ -116,7 +116,7 @@ void runChecks("verify phase 2, payments (writes ZZ TEST data, cleans up by id)"
   const t2 = await totals(id);
   const kept = t2.payments.find((x: { _id: string }) => x._id === pid);
   check("it stays in the list with who and why, and stops counting", !!kept?.cancelReason && kept.cancelledByName === boss.name && t2.summary.balance === 14999.5, kept);
-  check("no way to edit or delete a payment", [404, 405].includes((await api(sBoss, "PATCH", `/api/projects/${id}/payments/${pid}`, { amount: 1 })).status) && [404, 405].includes((await api(sBoss, "DELETE", `/api/projects/${id}/payments/${pid}`)).status));
+  check("a cancelled payment can't be edited, and no payment can be deleted", (await api(sBoss, "PATCH", `/api/projects/${id}/payments/${pid}`, { ...payment({ amount: 1 }), revision: 0, reason: "x" })).status === 409 && [404, 405].includes((await api(sBoss, "DELETE", `/api/projects/${id}/payments/${pid}`)).status));
 
   console.log("7. Contract changes after a payment");
   const patch = (s: Session, body: object, project = id) => api(s, "PATCH", `/api/projects/${project}`, body);

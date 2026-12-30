@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { SelectField, toOptions } from "@/components/SelectField";
 import { RequiredMark } from "@/components/RequiredMark";
-import { MODAL_INPUT, MODAL_LABEL, ModalError, ModalFooter, ModalShell } from "@/components/ModalShell";
+import { MODAL_INPUT, MODAL_LABEL, ModalFooter, ModalForm, ModalShell } from "@/components/ModalShell";
 import { todayLocal } from "@/components/customers/AddProjectModal";
 import { PAYMENT_MODES, PAYMENT_STAGES } from "@/lib/constants";
 import { formatCurrency } from "@/lib/format";
@@ -83,7 +83,16 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
   }
 
   return (
-    <form onSubmit={submit} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pb-5 pt-4">
+    <ModalForm
+      onSubmit={submit}
+      error={
+        error ??
+        (overpayment && `${overpayment} Check the amount, or press the button again to record it anyway.`)
+      }
+      footer={
+        <ModalFooter saving={saving} label={overpayment ? "Record anyway" : "Save payment"} danger={!!overpayment} />
+      }
+    >
       <div className="grid grid-cols-2 gap-3 [&>div]:min-w-0">
         <div>
           <label className={MODAL_LABEL}>
@@ -171,12 +180,7 @@ function RecordForm({ projectId, summary, onClose, onSaved }: DialogProps & { su
           className={MODAL_INPUT}
         />
       </div>
-      {error && <ModalError>{error}</ModalError>}
-      {overpayment && (
-        <ModalError>{overpayment} Check the amount, or press the button again to record it anyway.</ModalError>
-      )}
-      <ModalFooter saving={saving} label={overpayment ? "Record anyway" : "Save payment"} danger={!!overpayment} />
-    </form>
+    </ModalForm>
   );
 }
 
@@ -226,7 +230,13 @@ function CancelForm({ projectId, payment, onClose, onSaved }: DialogProps & { pa
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 px-5 pb-5 pt-4">
+    <ModalForm
+      onSubmit={submit}
+      error={error}
+      footer={
+        <ModalFooter saving={saving} label="Cancel payment" savingLabel="Cancelling…" cancelLabel="Keep it" danger />
+      }
+    >
       <div>
         <label htmlFor="cancel-reason" className={MODAL_LABEL}>
           Reason
@@ -242,8 +252,6 @@ function CancelForm({ projectId, payment, onClose, onSaved }: DialogProps & { pa
           className={MODAL_INPUT}
         />
       </div>
-      {error && <ModalError>{error}</ModalError>}
-      <ModalFooter saving={saving} label="Cancel payment" savingLabel="Cancelling…" cancelLabel="Keep it" danger />
-    </form>
+    </ModalForm>
   );
 }

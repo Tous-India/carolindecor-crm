@@ -125,6 +125,23 @@ export function exportFilename(entity: string, format: "csv" | "xlsx") {
   return `carol-indecor-${entity}-${new Date().toISOString().slice(0, 10)}.${format}`;
 }
 
+/**
+ * The body of an "Export selected" request. The ids are only ever ANDed with
+ * the caller's own read scope, so a made-up or borrowed id adds nothing.
+ */
+export function parseSelectedExport(
+  body: unknown
+): { ok: true; ids: string[]; format: "csv" | "xlsx" } | { ok: false; error: string } {
+  const { ids, format } = (body ?? {}) as { ids?: unknown; format?: unknown };
+  const valid = (Array.isArray(ids) ? ids : []).filter(
+    (id): id is string => typeof id === "string" && /^[a-f\d]{24}$/i.test(id)
+  );
+  if (!valid.length) return { ok: false, error: "No records selected" };
+  return { ok: true, ids: valid, format: format === "xlsx" ? "xlsx" : "csv" };
+}
+
+export const NOTHING_TO_EXPORT = "None of the selected records can be exported. Refresh the page and try again.";
+
 export function fileResponse(body: Buffer, filename: string, format: "csv" | "xlsx") {
   return new Response(new Uint8Array(body), {
     headers: {

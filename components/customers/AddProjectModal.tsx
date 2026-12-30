@@ -6,8 +6,8 @@ import { RequiredMark } from "@/components/RequiredMark";
 import {
   MODAL_INPUT,
   MODAL_LABEL,
-  ModalError,
   ModalFooter,
+  ModalForm,
   ModalShell,
 } from "@/components/ModalShell";
 import { emitProjectChanged } from "@/lib/projectEvents";
@@ -181,7 +181,11 @@ function ProjectForm({
   const pair = "grid grid-cols-2 gap-3 [&>div]:min-w-0";
 
   return (
-    <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 pb-5 pt-4">
+    <ModalForm
+      onSubmit={handleSubmit}
+      error={error}
+      footer={<ModalFooter saving={saving} label={project ? "Save changes" : "Add project"} />}
+    >
       {needsCustomers && (
         <div>
           <label className={MODAL_LABEL}>
@@ -432,9 +436,6 @@ function ProjectForm({
           />
         </div>
       )}
-
-      {error && <ModalError>{error}</ModalError>}
-      <ModalFooter saving={saving} label={project ? "Save changes" : "Add project"} />
-    </form>
+    </ModalForm>
   );
 }

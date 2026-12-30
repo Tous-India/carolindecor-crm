@@ -16,12 +16,13 @@ import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { useConfirm } from "@/components/ConfirmDialog";
 import type { LeadClient, OwnerRef } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 import { setLeadSpam } from "@/components/leads/spamActions";
 import { DuplicateMatchList } from "@/components/DuplicateWarning";
 import { SPAM_REASON_LABELS } from "@/lib/constants";
 import { DetailField as Field, SiteDetails } from "@/components/SiteFields";
 import { useStageOutcome } from "@/components/leads/StageOutcomeDialog";
+import { MessageSentField } from "@/components/MessageSent";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { LoadError } from "@/components/LoadError";
 import { Skeleton } from "@/components/Skeleton";
@@ -312,7 +313,7 @@ export function LeadDetailModal({
                       </div>
                     </div>
 
-                    <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6">
+                    <div className={`${MODAL_BODY} mt-4 space-y-5 px-6 pb-6`}>
                       {actionError && <p className="text-sm text-danger">{actionError}</p>}
                       {lead.isSpam && (
                         <div className="rounded-brand border border-danger/25 bg-danger/5 px-3 py-2 text-sm text-ink">
@@ -356,6 +357,21 @@ export function LeadDetailModal({
                                 onLogged={() => void reload()}
                               />
                             </span>
+                          }
+                        />
+                        <Field
+                          label="WhatsApp Message"
+                          value={
+                            <MessageSentField
+                              kind="leads"
+                              record={lead}
+                              onChanged={(mark) => {
+                                setLead((prev) => (prev ? { ...prev, ...mark } : prev));
+                                // For the new timeline entry.
+                                void reload();
+                                onChanged?.();
+                              }}
+                            />
                           }
                         />
                         <Field label="Email" value={lead.email || "-"} />

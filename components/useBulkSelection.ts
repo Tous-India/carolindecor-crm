@@ -60,6 +60,10 @@ export type BulkResult = {
   blockedNames?: string[];
   /** Leads not moved to Won because they have no final deal value. */
   needsValue?: number;
+  /** Already as asked. */
+  unchanged?: number;
+  /** Leads not marked as spam because they became customers. */
+  converted?: number;
 };
 
 /**
@@ -82,6 +86,12 @@ export function describeBulkResult(
   }
   if (result.needsValue) {
     parts.push(`${result.needsValue} skipped — no final deal value yet`);
+  }
+  if (result.converted) {
+    parts.push(`${result.converted} skipped — already a customer`);
+  }
+  if (result.unchanged) {
+    parts.push(`${result.unchanged} needed no change`);
   }
   if (result.skipped) {
     parts.push(`${result.skipped} skipped — not yours to change`);

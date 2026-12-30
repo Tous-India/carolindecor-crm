@@ -47,16 +47,19 @@ export function toISODate(d: Date) {
  * Customers widens `to` to the end of that day because `createdAt` carries a
  * time — see the customers route.
  */
-export function rangeFor(key: RangeKey): { from?: string; to?: string } {
-  const now = new Date();
-  const today = utcDay(now);
+export function rangeFor(
+  key: RangeKey,
+  /** "Today" as a UTC-midnight day. The device's own day unless given. */
+  today = utcDay(new Date())
+): { from?: string; to?: string } {
+  const [year, month] = [today.getUTCFullYear(), today.getUTCMonth()];
 
   switch (key) {
     case "today":
       return { from: toISODate(today), to: toISODate(today) };
     case "week": {
       // Week starts Monday, ends Sunday.
-      const dayOfWeek = (now.getDay() + 6) % 7;
+      const dayOfWeek = (today.getUTCDay() + 6) % 7;
       const start = new Date(today);
       start.setUTCDate(start.getUTCDate() - dayOfWeek);
       const end = new Date(start);
@@ -64,14 +67,14 @@ export function rangeFor(key: RangeKey): { from?: string; to?: string } {
       return { from: toISODate(start), to: toISODate(end) };
     }
     case "month": {
-      const start = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
+      const start = new Date(Date.UTC(year, month, 1));
       // Day 0 of the next month is the last day of this one.
-      const end = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0));
+      const end = new Date(Date.UTC(year, month + 1, 0));
       return { from: toISODate(start), to: toISODate(end) };
     }
     case "year": {
-      const start = new Date(Date.UTC(now.getFullYear(), 0, 1));
-      const end = new Date(Date.UTC(now.getFullYear(), 11, 31));
+      const start = new Date(Date.UTC(year, 0, 1));
+      const end = new Date(Date.UTC(year, 11, 31));
       return { from: toISODate(start), to: toISODate(end) };
     }
     default:
@@ -89,10 +92,33 @@ export function rangeFor(key: RangeKey): { from?: string; to?: string } {
 export function rangeParams(
   key: RangeKey,
   customFrom?: string,
-  customTo?: string
+  customTo?: string,
+  today?: Date
 ): { from?: string; to?: string } {
   if (key === "custom") {
     return { from: customFrom || undefined, to: customTo || undefined };
   }
-  return rangeFor(key);
+  return rangeFor(key, today);
+}
+
+/**
+ * Instants covering the Indian days `from` to `to`, both included, as a Mongo
+ * range; null when neither is a usable date. Works for a full timestamp and
+ * for a date-only value, which is UTC midnight: 05:30 the same day in India.
+ */
+export function indiaDayRange(
+  from?: string | null,
+  to?: string | null
+): { $gte?: Date; $lt?: Date } | null {
+  const start = (day?: string | null) => {
+    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    const at = new Date(`${day}T00:00:00+05:30`);
+    return Number.isNaN(at.getTime()) ? null : at;
+  };
+  const [first, last] = [start(from), start(to)];
+  if (!first && !last) return null;
+  return {
+    ...(first ? { $gte: first } : {}),
+    ...(last ? { $lt: new Date(last.getTime() + 86_400_000) } : {}),
+  };
 }

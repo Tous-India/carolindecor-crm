@@ -54,6 +54,7 @@ type DashboardData = {
     stuckLeads: number;
     leadsWithoutFollowUp: number;
     overdueFollowUps: number;
+    leadsSharingMobile: number;
     /** null for anyone who may not view payments. */
     overduePayments: { count: number; amount: number } | null;
   };
@@ -133,9 +134,17 @@ function AttentionLinks({ attention }: { attention: DashboardData["attention"] }
           },
         ]
       : []),
+    { label: "Leads sharing a mobile", count: attention.leadsSharingMobile, href: "/leads?sharedMobile=1" },
   ];
   return (
-    <section aria-label="Needs attention" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <section
+      aria-label="Needs attention"
+      // Five boxes with payments, four without. On a phone an odd last box
+      // takes the full row.
+      className={`grid grid-cols-2 gap-3 ${
+        items.length === 5 ? "lg:grid-cols-5 [&>:last-child]:col-span-2 lg:[&>:last-child]:col-span-1" : "lg:grid-cols-4"
+      }`}
+    >
       {items.map((item: { label: string; count: number; href: string; note?: string }) => (
         <Link
           key={item.label}

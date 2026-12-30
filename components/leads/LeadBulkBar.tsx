@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarX, Flame, FlameKindling, Trash2 } from "lucide-react";
+import { CalendarX, CheckCheck, Flame, FlameKindling, ShieldAlert, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { BulkActionBar, bulkDateClass, bulkTriggerClass } from "@/components/BulkActionBar";
 import { SelectField } from "@/components/SelectField";
 import { RowActionsMenu, type RowAction } from "@/components/RowActionsMenu";
+import { exportSelectedActions } from "@/components/bulkExport";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { describeBulkResult, type BulkResult } from "@/components/useBulkSelection";
@@ -17,20 +18,28 @@ type Operation =
   | { type: "owner"; owner: string }
   | { type: "followUpDate"; date: string | null }
   | { type: "hot"; isHot: boolean }
+  | { type: "spam"; spam: boolean }
+  | { type: "messageSent"; sent: boolean }
   | { type: "delete" };
 
 export function LeadBulkBar({
   selectedIds,
   members,
   note,
+  inSpamView = false,
   onClear,
   onDone,
+  onError,
 }: {
   selectedIds: string[];
   members: TeamMember[];
   note?: string;
+  /** The Spam view offers "Not spam"; every other list offers "Mark as spam". */
+  inSpamView?: boolean;
   onClear: () => void;
   onDone: (message: string, tone?: "danger") => void;
+  /** Something failed that changed no lead, so the selection is kept. */
+  onError: (message: string) => void;
 }) {
   const confirm = useConfirm();
   const askOutcome = useStageOutcome();
@@ -94,6 +103,20 @@ export function LeadBulkBar({
     await run({ type: "delete" }, "deleted");
   }
 
+  async function handleSpam(spam: boolean) {
+    if (spam) {
+      const n = selectedIds.length;
+      const ok = await confirm({
+        title: `Mark ${n} lead${n === 1 ? "" : "s"} as spam?`,
+        message:
+          "They move to the Spam view and leave every list, count and reminder. Nothing is deleted — Not spam puts them back.",
+        confirmLabel: "Mark as spam",
+      });
+      if (!ok) return;
+    }
+    await run({ type: "spam", spam }, spam ? "marked as spam" : "moved back to leads");
+  }
+
   const hotActions: RowAction[] = [
     {
       key: "hot",
@@ -111,12 +134,41 @@ export function LeadBulkBar({
 
   const moreActions: RowAction[] = [
     {
+      key: "messageSent",
+      label: "Mark message sent",
+      icon: CheckCheck,
+      onSelect: () => void run({ type: "messageSent", sent: true }, "marked as message sent"),
+    },
+    {
+      key: "messageNotSent",
+      label: "Undo message sent",
+      icon: Undo2,
+      onSelect: () => void run({ type: "messageSent", sent: false }, "no longer marked as message sent"),
+    },
+    {
       key: "cleardate",
       label: "Clear follow-up date",
       icon: CalendarX,
       onSelect: () => void run({ type: "followUpDate", date: null }, "updated"),
     },
+    inSpamView
+      ? {
+          key: "notspam",
+          label: "Not spam",
+          icon: ShieldCheck,
+          onSelect: () => void handleSpam(false),
+        }
+      : {
+          key: "spam",
+          label: "Mark as spam",
+          icon: ShieldAlert,
+          onSelect: () => void handleSpam(true),
+        },
   ];
+  // The same rule as the page's own Export button.
+  if (can("leads.view_all") || can("leads.create")) {
+    moreActions.push(...exportSelectedActions("leads", selectedIds, onError));
+  }
   if (can("leads.delete")) {
     moreActions.push({
       key: "delete",

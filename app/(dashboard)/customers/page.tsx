@@ -36,6 +36,8 @@ import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { RANGE_LABELS, rangeParams, type RangeKey } from "@/lib/dateRange";
 import type { CustomerClient, TeamMember } from "@/lib/types";
+import { setMessageSent } from "@/components/MessageSent";
+import { MESSAGE_SENT_FILTERS } from "@/lib/messageSent";
 import { SearchBox, useDebouncedValue } from "@/components/SearchBox";
 
 // Stable identity so an "empty" value isn't a new array every render.
@@ -55,6 +57,7 @@ export default function AllCustomersPage() {
     interestedIn: "",
     city: "",
     sector: "",
+    messageSent: "",
     owner: "",
   });
   // "all" by default: unlike Projects, which is a period report, this is
@@ -75,6 +78,7 @@ export default function AllCustomersPage() {
     interestedIn: "",
     city: "",
     sector: "",
+    messageSent: "",
     owner: "",
     range: "all" as RangeKey,
     customFrom: "",
@@ -168,6 +172,7 @@ export default function AllCustomersPage() {
       interestedIn: draft.interestedIn,
       city: draft.city,
       sector: draft.sector,
+      messageSent: draft.messageSent,
       owner: draft.owner,
     });
     setRange(draft.range);
@@ -194,6 +199,17 @@ export default function AllCustomersPage() {
 
     setCustomers((cs) => cs.filter((c) => c._id !== customer._id));
     setToast("Customer deleted");
+  }
+
+  async function handleToggleMessageSent(customer: CustomerClient) {
+    const result = await setMessageSent("customers", customer._id, !customer.messageSentAt);
+    if ("error" in result) {
+      setToast({ text: result.error, tone: "danger" });
+      return;
+    }
+    // Reloaded rather than merged: it may no longer match the message filter.
+    loadCustomers();
+    setToast(result.mark.messageSentAt ? "Marked as message sent" : "Message sent mark removed");
   }
 
   // Radix triggers are buttons and need an explicit width — see the Leads page.
@@ -336,6 +352,15 @@ export default function AllCustomersPage() {
             triggerClassName={filterTrigger}
           />
         </div>
+        <div className={filterWidth}>
+          <SelectField
+            ariaLabel="Filter by message sent"
+            value={filters.messageSent}
+            onValueChange={(v) => updateFilter("messageSent", v)}
+            options={MESSAGE_SENT_FILTERS}
+            triggerClassName={filterTrigger}
+          />
+        </div>
         {canViewAll && (
           <div className={filterWidth}>
             <SelectField
@@ -417,6 +442,7 @@ export default function AllCustomersPage() {
           canDelete={canDeleteCustomers}
           onView={setViewCustomerId}
           onEdit={setEditCustomer}
+          onToggleMessageSent={handleToggleMessageSent}
           onDelete={handleDelete}
           onLogCall={(customer) =>
             setCallTarget({
@@ -438,6 +464,7 @@ export default function AllCustomersPage() {
             : `Select all covers the ${sortedCustomers.length} shown by the current filter.`
         }
         onClear={clear}
+        onError={(text) => setToast({ text, tone: "danger" })}
         onDone={(message, tone) => {
           clear();
           loadCustomers();
@@ -548,6 +575,18 @@ export default function AllCustomersPage() {
                         />
                       </div>
                     </div>
+                    <div>
+                      <label className="block text-sm font-medium text-ink">WhatsApp Message</label>
+                      <div className="mt-1">
+                        <SelectField
+                          ariaLabel="Message sent"
+                          value={draft.messageSent}
+                          onValueChange={(v) => setDraft((f) => ({ ...f, messageSent: v }))}
+                          options={MESSAGE_SENT_FILTERS}
+                          triggerClassName={sheetTrigger}
+                        />
+                      </div>
+                    </div>
                     {canViewAll && (
                       <div>
                         <label className="block text-sm font-medium text-ink">Owner</label>
@@ -577,6 +616,7 @@ export default function AllCustomersPage() {
                           interestedIn: "",
                           city: "",
                           sector: "",
+                          messageSent: "",
                           owner: "",
                           range: "all",
                           customFrom: "",

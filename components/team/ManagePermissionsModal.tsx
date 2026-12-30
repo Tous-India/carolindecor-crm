@@ -11,7 +11,7 @@ import {
 } from "@/lib/permissions";
 import { ROLE_LABELS } from "@/lib/constants";
 import type { TeamMember } from "@/lib/types";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 
 /**
  * Edits one member's own permissions.
@@ -104,7 +104,7 @@ function PermissionsForm({ member, onClose, onSaved }: Props & { member: TeamMem
             </Dialog.Close>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className={`${MODAL_BODY} px-5 py-4`}>
             {PERMISSION_GROUPS.map((group) => (
               <div key={group.label} className="mb-5 last:mb-0">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-ink-secondary/70">

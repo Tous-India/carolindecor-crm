@@ -4,6 +4,9 @@ import { hasPermission } from "@/lib/permissions.server";
 import { NEEDS_DETAILS_FILTER } from "@/lib/attention";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { buildSearchFilter, cleanSearch } from "@/lib/search";
+import { indiaDayRange } from "@/lib/dateRange";
+import { messageSentFilter } from "@/lib/messageSent";
+import { leadIdsSharingMobile } from "@/lib/sharedMobile.server";
 import { NOT_SPAM, ONLY_SPAM } from "@/lib/spamFilter";
 import { UNASSIGNED_OWNER } from "@/lib/constants";
 
@@ -51,6 +54,23 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
   const needsDetails = params.get("needsDetails") === "1";
   if (needsDetails) andInto(filter, NEEDS_DETAILS_FILTER);
 
+  andInto(filter, messageSentFilter(params.get("messageSent")));
+
+  // Pairs are found among everything the user may see, before the other
+  // filters narrow the result. In $and because the converted exclusion below
+  // sets _id itself.
+  const sharedMobile = params.get("sharedMobile") === "1";
+  if (sharedMobile) {
+    andInto(filter, { _id: { $in: await leadIdsSharingMobile(await leadScopeFilter(user)) } });
+  }
+
+  // The enquiry date, or the day it was typed in for a lead without one:
+  // the same rule as enquiryDateOf() and Reports.
+  const enquired = indiaDayRange(params.get("from"), params.get("to"));
+  if (enquired) {
+    andInto(filter, { $or: [{ enquiryDate: enquired }, { enquiryDate: null, createdAt: enquired }] });
+  }
+
   // Filtering by owner is only meaningful for someone who can see other
   // people's leads; without view_all the scope filter above already pins
   // owner to the current user and this would be a way to probe it.
@@ -66,15 +86,17 @@ export async function buildLeadListFilter(user: SessionUser, params: URLSearchPa
   andInto(filter, buildSearchFilter(q));
 
   // The working list hides leads that are done: converted ones (by the
-  // customer LINK — see lib/convertedLeads) and ones marked Won. Three
+  // customer LINK — see lib/convertedLeads) and ones marked Won. Four
   // exceptions keep them findable:
   //  - a search. Looking someone up by name or number has to find them
   //    whether or not they've closed, or the search lies.
   //  - an explicit ?stage=, which no tab sends for Won but which is honoured
   //    rather than walled off.
   //  - "Needs details". A Won lead with no source still needs one.
+  //  - "Shared mobile". Hiding one half of a pair would leave the other
+  //    looking like a mistake, and the dashboard count wouldn't match.
   // The Spam view skips this too: a spam lead can't be converted or won.
-  if (view === "list" && !q) {
+  if (view === "list" && !q && !sharedMobile) {
     Object.assign(filter, await excludeConverted(filter));
     if (!stage && !lostReason && !needsDetails) filter.stage = { $ne: "Won" };
   }
@@ -115,6 +137,7 @@ export async function buildCustomerListFilter(user: SessionUser, params: URLSear
     filter.createdAt = range;
   }
 
+  andInto(filter, messageSentFilter(params.get("messageSent")));
   andInto(filter, buildSearchFilter(params.get("q")));
   return filter;
 }

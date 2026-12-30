@@ -44,6 +44,10 @@ const CustomerSchema = new Schema(
       default: null,
       index: true,
     },
+    // "WhatsApp message sent", set and removed by hand only. See lib/messageSent.
+    messageSentAt: { type: Date, default: null },
+    messageSentBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    messageSentByName: { type: String, default: null },
     activityLog: { type: [ActivitySchema], default: [] },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
   },

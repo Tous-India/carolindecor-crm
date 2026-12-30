@@ -9,7 +9,7 @@ import { Plus } from "lucide-react";
 import { CLIENT_TYPES, type ClientType } from "@/lib/constants";
 import type { CustomerClient, OwnerRef, TeamMember } from "@/lib/types";
 import { RequiredMark } from "@/components/RequiredMark";
-import { MODAL_PANEL } from "@/lib/modalCard";
+import { MODAL_BODY, MODAL_PANEL } from "@/lib/modalCard";
 import { DuplicateWarning, FormFooterMessages } from "@/components/DuplicateWarning";
 import type { DuplicateMatch } from "@/lib/duplicates";
 import { InterestedInPicker } from "@/components/InterestedInPicker";
@@ -203,7 +203,7 @@ export function AddCustomerModal({
                 </Dialog.Title>
 
                 <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-                  <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+                  <div className={`${MODAL_BODY} space-y-4 px-6 py-4`}>
                     <div className="grid grid-cols-2 gap-3 [&>div]:min-w-0">
                       <div>
                         <label className={labelClass}>

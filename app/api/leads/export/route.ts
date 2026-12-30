@@ -7,13 +7,16 @@ import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { buildLeadListFilter } from "@/lib/listFilters";
 import { siteExportColumns } from "@/lib/siteColumns";
 import {
+  NOTHING_TO_EXPORT,
   buildCsv,
   buildXlsx,
   exportFilename,
   fileResponse,
+  parseSelectedExport,
   toISODate,
   type Column,
 } from "@/lib/exportFile";
+import { indiaDay } from "@/lib/payments";
 import type { OwnerRef } from "@/lib/types";
 
 type Row = LeadDoc & { owner?: OwnerRef };
@@ -56,6 +59,10 @@ const COLUMNS: Column<Row>[] = [
   { header: "Last Contacted", type: "date", value: (l) => toISODate(l.lastContactedAt) },
   // Not read by the importer; it ignores columns it doesn't know.
   { header: "Spam", type: "text", value: (l) => (l.isSpam ? "Yes" : "No") },
+  // Not read by the importer: the mark is only ever set by hand.
+  { header: "Message Sent", type: "text", value: (l) => (l.messageSentAt ? "Yes" : "No") },
+  { header: "Message Sent On", type: "date", value: (l) => toISODate(l.messageSentAt && indiaDay(l.messageSentAt)) },
+  { header: "Message Sent By", type: "text", value: (l) => l.messageSentByName },
 ];
 
 export async function GET(request: NextRequest) {
@@ -82,10 +89,38 @@ export async function GET(request: NextRequest) {
       ? await buildLeadListFilter(user, params)
       : { ...(await leadScopeFilter(user)) };
 
+  return exportLeads(filter, format);
+}
+
+/** Only the ticked rows: `{ ids, format }`. A POST because Select all can be thousands of ids. */
+export async function POST(request: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const selected = parseSelectedExport(await request.json().catch(() => null));
+  if (!selected.ok) return NextResponse.json({ error: selected.error }, { status: 400 });
+
+  await connectDB();
+  return exportLeads(
+    { ...(await leadScopeFilter(user)), _id: { $in: selected.ids } },
+    selected.format,
+    true
+  );
+}
+
+async function exportLeads(
+  filter: Record<string, unknown>,
+  format: "csv" | "xlsx",
+  selectedOnly = false
+) {
   const leads = (await Lead.find(filter as QueryFilter<LeadDoc>)
     .sort({ createdAt: -1 })
     .populate("owner", "name email")
     .lean()) as unknown as Row[];
+
+  if (selectedOnly && !leads.length) {
+    return NextResponse.json({ error: NOTHING_TO_EXPORT }, { status: 404 });
+  }
 
   const filename = exportFilename("leads", format);
   const body =

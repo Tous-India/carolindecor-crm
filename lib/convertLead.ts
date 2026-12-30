@@ -57,6 +57,11 @@ export async function convertLeadToCustomer(
     referredBy: lead.referredBy,
     quotationValue: lead.quotationValue,
     finalDealValue: lead.finalDealValue,
+    // Set by hand on the lead, about the same person, so it stays true. An
+    // unmarked lead gives an unmarked customer.
+    messageSentAt: lead.messageSentAt,
+    messageSentBy: lead.messageSentBy,
+    messageSentByName: lead.messageSentByName,
     convertedFromLead: lead._id,
     // Ownership follows the lead, so a Sales Executive converting their own
     // lead ends up owning the resulting customer.

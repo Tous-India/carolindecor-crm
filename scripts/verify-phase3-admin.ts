@@ -216,11 +216,23 @@ void runChecks("verify phase 3, admin (writes ZZ TEST data, cleans up by id)", a
     check("a new project starts with the new percentages", fresh.body.project.stagePlan.map((x: { percent: number }) => x.percent).join() === "50,30,15,5", fresh.body.project);
     check("an existing project keeps its own", JSON.stringify((await money()).summary.stages.map((x: { expected: number }) => x.expected)) === oldPlan);
     check("Stuck uses the new number of days", s0.stuckDays >= 20 || (stuckAtStart && !(await isStuck())), { stuckAtStart });
+    const report = JSON.stringify((await api(sAdmin, "GET", "/api/reports/leads")).body.forecast);
+    check("Reports uses the new forecast percentage", report.includes('"stage":"Negotiation"') && /"percent":33\b/.test(report), report);
     const pdf = await api(sAdmin, "GET", `/api/projects/${project}/statement?download=1`);
     check("the statement carries the new company name", pdf.status === 200 && String(pdf.headers.get("content-disposition")).includes("ZZ-TEST-Company"), pdf.headers.get("content-disposition"));
     check("other users don't receive the forecast percentages", !("forecastPercents" in (await api(sExec, "GET", "/api/settings/current")).body));
     const changes = (await biz()).body.changes;
     check("every change is logged with old and new", changes[0]?.by === admin.email && ["Payment default for Booking", "Forecast for Negotiation", "Days for Stuck", "ZZ TEST Company"].every((x) => changes[0].detail.includes(x)), changes[0]);
+
+    console.log("Taking access from each other at the same moment");
+    // Both are throwaway managers; the real Admin is another holder, so both are allowed. What is
+    // checked is that the lock makes them queue instead of failing.
+    const [m1, m2] = await Promise.all([makeUser(created, "p3m1", "manager", ["permissions.manage"]), makeUser(created, "p3m2", "manager", ["permissions.manage"])]);
+    const [s1, s2] = await Promise.all([signIn(m1.email), signIn(m2.email)]);
+    const both = await Promise.all([api(s1, "PUT", `/api/team/${m2._id}/permissions`, { permissions: [] }), api(s2, "PUT", `/api/team/${m1._id}/permissions`, { permissions: [] })]);
+    check("no error from the lock", both.every((r) => [200, 403].includes(r.status)), both.map((r) => [r.status, r.body]));
+    const accessRows = await AuditLog.find({ target: { $in: [m1._id, m2._id] } }, "_id").lean();
+    created.auditlogs.push(...accessRows.map((r) => String(r._id)));
 
     console.log("5. A member's sign-in email");
     const setEmail = (email: string, s: Session = sAdmin, id = String(exec._id), extra: object = {}) => api(s, "PATCH", `/api/team/${id}`, { email, ...extra });

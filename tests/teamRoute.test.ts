@@ -23,9 +23,11 @@ vi.mock("@/lib/permissions.server", () => ({
 }));
 
 const { User } = await import("@/models/User");
+const { Setting } = await import("@/models/Setting");
 const { recordAudit } = await import("@/lib/audit");
 const route = await import("@/app/api/team/[id]/route");
 const status = await import("@/app/api/team/[id]/status/route");
+const permissions = await import("@/app/api/team/[id]/permissions/route");
 
 const passwordHash = await bcrypt.hash("right", 4);
 const target = { _id: them, name: "Asha", role: "admin", status: "active", permissions: ["permissions.manage"], email: "asha@example.test", passwordHash };
@@ -38,6 +40,8 @@ const save = vi.spyOn(User, "findOneAndUpdate");
 const exists = vi.spyOn(User, "exists");
 const remove = vi.spyOn(User, "deleteOne");
 const update = vi.spyOn(User, "updateOne");
+vi.spyOn(Setting, "init").mockResolvedValue(Setting as never);
+const lock = vi.spyOn(Setting, "updateOne").mockResolvedValue({} as never);
 vi.spyOn(mongoose.connection, "transaction").mockImplementation(((fn: (s: unknown) => unknown) => fn(null)) as never);
 
 /** Other active Admins, and other active holders of permissions.manage. */
@@ -54,12 +58,14 @@ beforeEach(() => {
 });
 
 describe("the last Admin", () => {
-  it("can't be moved to another role, removed or deactivated", async () => {
+  it("can't be moved to another role, removed, deactivated or stripped of permissions.manage", async () => {
     others(0);
     for (const res of [
       await patch({ role: "manager" }),
       await route.DELETE(send({}), on(them)),
       await status.PATCH(send({ status: "deactivated" }), on(them)),
+      // A Manager holding permissions.manage is left, so only the Admin rule refuses it.
+      await permissions.PUT(send({ permissions: [] }), on(them)),
     ]) {
       expect(res.status).toBe(400);
       expect((await res.json()).error).toContain("only active Admin");
@@ -72,6 +78,18 @@ describe("the last Admin", () => {
   it("can change role when another active Admin is left", async () => {
     expect((await patch({ role: "manager" })).status).toBe(200);
     expect(save.mock.calls[0][1]).toEqual({ role: "manager" });
+  });
+
+  it("the check waits for any other such change, and looks only at Admins who can manage permissions", async () => {
+    update.mockResolvedValue({} as never);
+    vi.spyOn(User, "findById").mockReturnValue(Object.assign(Promise.resolve(target), { lean: async () => target }) as never);
+    lock.mockClear();
+    const order: string[] = [];
+    lock.mockImplementation((async () => void order.push("lock")) as never);
+    count.mockImplementation((async (f: object) => (order.push(JSON.stringify(f)), 1)) as never);
+    expect((await permissions.PUT(send({ permissions: [] }), on(them))).status).toBe(200);
+    expect(order[0]).toBe("lock");
+    expect(order.at(-1)).toContain('"role":"admin","status":"active","permissions":"permissions.manage"');
   });
 
   it("nobody can change their own role", async () => {

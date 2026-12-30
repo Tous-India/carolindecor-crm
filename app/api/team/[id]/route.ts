@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import mongoose from "mongoose";
+import mongoose, { type ClientSession } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
 import { Lead } from "@/models/Lead";
@@ -9,7 +9,13 @@ import { getSessionUser } from "@/lib/session";
 import { ROLES, UNASSIGNED_OWNER } from "@/lib/constants";
 import { requirePermission } from "@/lib/permissions.server";
 import { loadRolePermissions } from "@/lib/permissions.server";
-import { assertAdminRoleSurvives, assertPermissionsManageSurvives, MANAGE_KEY } from "@/lib/teamGuards";
+import {
+  assertAdminRoleSurvives,
+  assertPermissionsManageSurvives,
+  MANAGE_KEY,
+  withAdminLock,
+  type GuardFailure,
+} from "@/lib/teamGuards";
 import { recordAudit } from "@/lib/audit";
 import { adminIds, createNotifications } from "@/lib/notifications";
 
@@ -57,8 +63,6 @@ export async function PATCH(
     if (id === user!.id) {
       return NextResponse.json({ error: "You can't change your own role. Ask another Admin." }, { status: 400 });
     }
-    const guard = await assertAdminRoleSurvives(target, "change the role of");
-    if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
     update.role = body.role;
   }
 
@@ -86,22 +90,28 @@ export async function PATCH(
   // a label change — the whole point of templates.
   if (body.resetPermissions && body.role) {
     const templates = await loadRolePermissions();
-    const next = [...(templates[body.role as keyof typeof templates] ?? [])];
-
-    const guard = await assertPermissionsManageSurvives({
-      targetUserId: id,
-      actingUserId: user!.id,
-      targetWillHoldManage: next.includes(MANAGE_KEY),
-      action: "remove",
-    });
-    if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
-
-    update.permissions = next;
+    update.permissions = [...(templates[body.role as keyof typeof templates] ?? [])];
   }
+
+  const nextPermissions = update.permissions as string[] | undefined;
+  const lockoutGuard = async (session: ClientSession): Promise<GuardFailure | null> =>
+    (update.role ? await assertAdminRoleSurvives(target, "change the role of", session) : null) ??
+    (nextPermissions
+      ? await assertPermissionsManageSurvives({
+          targetUserId: id,
+          actingUserId: user!.id,
+          targetWillHoldManage: nextPermissions.includes(MANAGE_KEY),
+          action: "remove",
+          session,
+        })
+      : null);
 
   let member;
   try {
-    member = await mongoose.connection.transaction(async (session) => {
+    const guarded = !!update.role || !!nextPermissions;
+    const save = async (session: ClientSession) => {
+      const guard = guarded ? await lockoutGuard(session) : null;
+      if (guard) return guard;
       const saved = await User.findOneAndUpdate(
         // The email as it was read, so two changes at once can't both win.
         { _id: id, email: target.email },
@@ -120,7 +130,12 @@ export async function PATCH(
         );
       }
       return saved;
-    });
+    };
+    const result = await (guarded ? withAdminLock(save) : mongoose.connection.transaction(save));
+    if (result && "error" in result) {
+      return NextResponse.json({ error: result.error }, { status: (result as GuardFailure).status });
+    }
+    member = result;
   } catch (err) {
     // Someone took the address between the check above and the save.
     if ((err as { code?: number }).code === 11000) return emailTaken();
@@ -161,15 +176,6 @@ export async function DELETE(
   // This one still BLOCKS — unlike the ownership guard below it, losing the
   // last permissions.manage holder can't be undone by an admin afterwards,
   // because there would be no admin able to.
-  const guard =
-    (await assertPermissionsManageSurvives({
-      targetUserId: id,
-      actingUserId: user.id,
-      targetWillHoldManage: false,
-      action: "remove",
-    })) ?? (await assertAdminRoleSurvives(target, "remove"));
-  if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
-
   // Owning records no longer blocks removal. The records are unassigned and
   // left for an admin to pick up: refusing to remove a departed member until
   // someone hand-reassigns their whole book meant the account stayed live,
@@ -179,14 +185,24 @@ export async function DELETE(
   // One updateMany per collection, not a loop — the count of owned records is
   // unbounded and per-record writes would make removal slower the longer
   // someone worked here.
-  const [leadResult, customerResult] = await Promise.all([
-    Lead.updateMany({ owner: id }, { $set: { owner: null } }),
-    Customer.updateMany({ owner: id }, { $set: { owner: null } }),
-  ]);
-  const unassignedLeads = leadResult.modifiedCount ?? 0;
-  const unassignedCustomers = customerResult.modifiedCount ?? 0;
-
-  await User.deleteOne({ _id: id });
+  const outcome = await withAdminLock(async (session) => {
+    const guard =
+      (await assertPermissionsManageSurvives({
+        targetUserId: id,
+        actingUserId: user.id,
+        targetWillHoldManage: false,
+        action: "remove",
+        session,
+      })) ?? (await assertAdminRoleSurvives(target, "remove", session));
+    if (guard) return { guard };
+    // One after another: a transaction can't run two at once.
+    const leads = await Lead.updateMany({ owner: id }, { $set: { owner: null } }, { session });
+    const customers = await Customer.updateMany({ owner: id }, { $set: { owner: null } }, { session });
+    await User.deleteOne({ _id: id }, { session });
+    return { leads: leads.modifiedCount ?? 0, customers: customers.modifiedCount ?? 0 };
+  });
+  if (outcome.guard) return NextResponse.json({ error: outcome.guard.error }, { status: outcome.guard.status });
+  const { leads: unassignedLeads, customers: unassignedCustomers } = outcome;
 
   // Only the non-zero halves. Printing both gave "0 leads and 3 customers",
   // which announces a zero nobody needs and reads as a bug.

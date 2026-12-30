@@ -25,7 +25,7 @@ type Payload = {
 
 /** Settings → Business. */
 export function BusinessSection() {
-  const { data, loadFailed, refresh } = useCachedResource<Payload>(
+  const { data, loadFailed, isRefreshing, refresh } = useCachedResource<Payload>(
     "settings:business",
     (signal) => fetchJson("/api/settings/business", signal),
     null
@@ -49,6 +49,7 @@ export function BusinessSection() {
         version={data.version}
         settings={data.settings}
         justSaved={saved}
+        waiting={isRefreshing}
         onEdit={() => setSaved(false)}
         onSaved={() => {
           setSaved(true);
@@ -84,12 +85,15 @@ function BusinessForm({
   version,
   settings,
   justSaved,
+  waiting,
   onEdit,
   onSaved,
 }: {
   version: number;
   settings: BusinessSettings;
   justSaved: boolean;
+  /** The saved version is on its way: saving now would send the old one. */
+  waiting: boolean;
   onEdit: () => void;
   onSaved: () => void;
 }) {
@@ -218,7 +222,7 @@ function BusinessForm({
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={saving} className={`${primaryButtonClass} disabled:opacity-60`}>
+          <button type="submit" disabled={saving || waiting} className={`${primaryButtonClass} disabled:opacity-60`}>
             {saving ? "Saving…" : "Save settings"}
           </button>
           <div role="status">

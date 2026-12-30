@@ -4,7 +4,7 @@ import { User } from "@/models/User";
 import { getSessionUser } from "@/lib/session";
 import { requirePermission } from "@/lib/permissions.server";
 import { sanitizePermissionKeys } from "@/lib/permissions";
-import { assertPermissionsManageSurvives, MANAGE_KEY } from "@/lib/teamGuards";
+import { assertAdminRoleSurvives, assertPermissionsManageSurvives, MANAGE_KEY, withAdminLock } from "@/lib/teamGuards";
 import { recordAudit } from "@/lib/audit";
 
 /**
@@ -28,22 +28,29 @@ export async function PUT(
   const { id } = await params;
   await connectDB();
 
-  const target = await User.findById(id, "email permissions status");
+  const target = await User.findById(id, "email role permissions status");
   if (!target) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const body = await request.json();
   const next = sanitizePermissionKeys(body.permissions);
   const before = sanitizePermissionKeys(target.permissions);
 
-  const guard = await assertPermissionsManageSurvives({
-    targetUserId: id,
-    actingUserId: user!.id,
-    targetWillHoldManage: next.includes(MANAGE_KEY) && target.status === "active",
-    action: "revoke",
+  const guard = await withAdminLock(async (session) => {
+    const refused =
+      (await assertPermissionsManageSurvives({
+        targetUserId: id,
+        actingUserId: user!.id,
+        targetWillHoldManage: next.includes(MANAGE_KEY) && target.status === "active",
+        action: "revoke",
+        session,
+      })) ??
+      (next.includes(MANAGE_KEY)
+        ? null
+        : await assertAdminRoleSurvives(target, "take the permission to manage permissions from", session));
+    if (!refused) await User.updateOne({ _id: id }, { $set: { permissions: next } }, { session });
+    return refused;
   });
   if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
-
-  await User.updateOne({ _id: id }, { $set: { permissions: next } });
 
   const added = next.filter((k) => !before.includes(k));
   const removed = before.filter((k) => !next.includes(k));

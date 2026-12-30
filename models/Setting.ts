@@ -6,6 +6,8 @@ import { Schema, model, models, type InferSchemaType, type Model } from "mongoos
  * One document per list ("list:city") and one for the business settings
  * ("business"). Something never changed has no document and uses the starting
  * values in the code, so an empty collection is a normal state.
+ *
+ * "lock:admins" is not a setting: see withAdminLock in lib/teamGuards.
  */
 const SettingSchema = new Schema(
   {

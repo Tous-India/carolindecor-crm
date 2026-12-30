@@ -112,8 +112,8 @@ void runChecks("verify phase 3, admin (writes ZZ TEST data, cleans up by id)", a
     await api(sExec, "POST", `/api/leads/${lead}/calls`, { outcome: "Connected", durationMinutes: 5, notes: "Said yes" });
     check("a connected call sets last contacted", !!(await Lead.findById(lead).lean())?.lastContactedAt);
     const call = await last();
-    const fixed = await touch(sExec, "PATCH", call, { outcome: "No Answer", durationMinutes: "", text: "Wrong button" });
-    check("a call's outcome, length and notes can be corrected", fixed.status === 200 && (await last()).text === "No Answer — Wrong button", fixed.body);
+    const fixed = await touch(sExec, "PATCH", call, { outcome: "No answer", durationMinutes: "", text: "Wrong button" });
+    check("a call's outcome, length and notes can be corrected", fixed.status === 200 && (await last()).text === "No answer — Wrong button", fixed.body);
     check("…and last contacted follows", !(await Lead.findById(lead).lean())?.lastContactedAt);
     const gone = (await log()).find((e) => e.text === "Wants three quotes")!;
     check("Admin can delete a note", (await touch(sAdmin, "DELETE", gone)).status === 200 && !(await log()).some((e) => String(e._id) === String(gone._id)));
@@ -140,7 +140,7 @@ void runChecks("verify phase 3, admin (writes ZZ TEST data, cleans up by id)", a
     check("someone with an old copy of the list is told", stale.status === 409 && stale.body.code === "STALE", stale.body);
     check("every signed-in user's forms get it", (await api(sExec, "GET", "/api/settings/current")).body.lists.city.some((o: Option) => o.value === cityA) && refused(await api(null, "GET", "/api/settings/current")));
     const old = new Date("2026-11-01T06:00:00Z");
-    const [c1, c2] = [await rawLead("city1", { city: cityA, updatedAt: old, createdAt: old }), await rawLead("city2", { city: cityA, status: "spam" })];
+    const [c1, c2] = [await rawLead("city1", { city: cityA, updatedAt: old, createdAt: old }), await rawLead("city2", { city: cityA, isSpam: true, spamReasons: ["manual"] })];
     await Customer.collection.updateOne({ _id: customer._id }, { $set: { city: cityA } });
     const saved = await api(sExec, "PATCH", `/api/leads/${lead}`, { city: cityA });
     check("a lead can be saved with it", saved.status === 200 && saved.body.lead.city === cityA, saved.body);

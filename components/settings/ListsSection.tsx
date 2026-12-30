@@ -55,7 +55,7 @@ export function ListsSection() {
 function ListEditor({ listKey }: { listKey: ListKey }) {
   const confirm = useConfirm();
   const reloadSettings = useReloadSettings();
-  const { data, loadFailed, refresh } = useCachedResource<EditableList>(
+  const { data, loadFailed, isRefreshing, refresh } = useCachedResource<EditableList>(
     `settings:list:${listKey}`,
     (signal) => fetchJson(`/api/settings/lists/${listKey}`, signal),
     null
@@ -63,7 +63,10 @@ function ListEditor({ listKey }: { listKey: ListKey }) {
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [adding, setAdding] = useState("");
   const [group, setGroup] = useState<string>(INTEREST_GROUPS[0]);
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  // Until the saved list is back too: a second click before that would send the
+  // old version and be told someone else changed the list.
+  const busy = sending || isRefreshing;
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -88,7 +91,7 @@ function ListEditor({ listKey }: { listKey: ListKey }) {
 
   /** Sends one change. True when it was saved. */
   async function send(action: ListAction, confirmed = false): Promise<boolean> {
-    setBusy(true);
+    setSending(true);
     setError(null);
     setSuccess(null);
     try {
@@ -121,7 +124,7 @@ function ListEditor({ listKey }: { listKey: ListKey }) {
       setError("Could not reach the server. Reload to see whether the change was saved.");
       return false;
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   }
 

@@ -12,7 +12,7 @@ import type { QueryFilter } from "mongoose";
 import type { LeadDoc } from "@/models/Lead";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { NOT_SPAM } from "@/lib/spamFilter";
-import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
+import { lastTouched, NO_FOLLOW_UP_FILTER, NOT_LOST_FILTER, stuckFilter } from "@/lib/attention";
 
 function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
   if (window === "nodate") return NO_FOLLOW_UP_FILTER;
@@ -26,6 +26,7 @@ function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
     },
     // The Hot tab filters by flag rather than by date range.
     ...(window === "hot" ? { isHot: true } : {}),
+    ...NOT_LOST_FILTER,
   };
 }
 
@@ -36,11 +37,11 @@ function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
  * count derived from a client-side slice of an unfiltered list would drift
  * the moment the list is paginated or capped.
  *
- * Every stage is included, except under No date and Stuck, which are about
- * open leads only. Won leads used to be excluded because they had
- * become customers and left the pipeline; "Won" is now a label with no side
- * effects, so a Won lead with a follow-up date still has a follow-up worth
- * surfacing.
+ * No date and Stuck are about open leads only. The date tabs and Hot leave
+ * out Lost leads, but not Won ones: "Won" is a label with no side effects, so
+ * a Won lead with a follow-up date still has a follow-up worth surfacing,
+ * until it is converted to a customer. The hot mark itself stays on a Lost
+ * lead, so it is back here if the lead is reopened.
  */
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -68,14 +69,16 @@ export async function GET(request: NextRequest) {
   const [leads, ...counts] = await Promise.all([
     Lead.find({ ...base, ...rangeToFilter(window, stuckDays) } as QueryFilter<LeadDoc>)
       // Hot first, then the page's own ordering within each group.
-      // Stuck leads have waited longest at the top.
-      .sort(window === "stuck" ? { updatedAt: 1 } : { isHot: -1, nextFollowUpDate: 1 })
+      .sort({ isHot: -1, nextFollowUpDate: 1 })
       .populate("owner", "name email")
       .lean(),
     ...FOLLOW_UP_WINDOWS.map((w) =>
       Lead.countDocuments({ ...base, ...rangeToFilter(w, stuckDays) } as QueryFilter<LeadDoc>)
     ),
   ]);
+
+  // Stuck leads: the longest wait first, whichever of the two dates it runs from.
+  if (window === "stuck") leads.sort((a, b) => (lastTouched(a) ?? 0) - (lastTouched(b) ?? 0));
 
   return NextResponse.json({
     window,

@@ -98,8 +98,8 @@ void runChecks("verify phase 2, reports (writes ZZ TEST data, cleans up by id)",
   check("export needs reports.view", (await report("?format=xlsx", sNone)).status === 403);
 
   console.log("4. Board");
-  const board = (await api(sExec, "GET", "/api/leads/board")).body.leads as { _id: string; stage: string }[];
-  check("every stage, Won and Lost included; converted and spam not", board.length === 6 && board.some((l) => l._id === won) && !board.some((l) => l._id === became), board.length);
+  const board = (await api(sExec, "GET", "/api/leads/board")).body.leads as { _id: string; stage: string; isCustomer?: boolean }[];
+  check("every stage, Won and Lost included, spam not; a converted lead is under Won", board.length === 7 && board.some((l) => l._id === won) && board.find((l) => l._id === became)?.stage === "Won" && board.find((l) => l._id === became)?.isCustomer === true, board.length);
   check("own leads only", (await api(sPlain, "GET", "/api/leads/board")).body.leads.length === 1);
   check("signed out refused", [401, 307].includes((await api(null, "GET", "/api/leads/board")).status));
 

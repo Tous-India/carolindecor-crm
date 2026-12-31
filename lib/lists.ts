@@ -5,6 +5,7 @@ import {
   INTERESTED_IN_KITCHENS,
   INTERESTED_IN_WARDROBES,
   LOST_REASONS,
+  LOST_REASON_FAKE,
   LOST_REASON_OTHER,
   PAYMENT_MODES,
   PROJECT_MATERIALS,
@@ -114,6 +115,19 @@ export const PROTECTED_VALUES: Record<ListKey, readonly string[]> = {
 };
 export const isProtected = (key: ListKey, value: string) => PROTECTED_VALUES[key].includes(value);
 
+/**
+ * The lost reason the reports count as "fake". Found by its id, which a
+ * rename never changes, so Admin may rename, move or hide it. It can't be
+ * deleted. The text is only looked at for a list where that option had been
+ * deleted and added again.
+ */
+export const fakeLeadOption = (options: readonly ListOption[]): ListOption | undefined =>
+  options.find((o) => o.id === LOST_REASON_FAKE) ?? options.find((o) => o.value === LOST_REASON_FAKE);
+
+/** Whether the reports depend on this option, so it can't be deleted. */
+export const isCounted = (key: ListKey, options: readonly ListOption[], id: string) =>
+  key === "lostReason" && fakeLeadOption(options)?.id === id;
+
 /** Names the reports give to "no value" and to money with no lead behind it. */
 const RESERVED = ["not recorded", "added as customer", "unassigned"];
 const MAX_LENGTH = 60;
@@ -145,6 +159,7 @@ export function readSavedList(key: ListKey, raw: unknown): ListOption[] | null {
   for (const value of PROTECTED_VALUES[key]) {
     if (!out.some((o) => o.value === value)) out.push(DEFAULT_LISTS[key].find((o) => o.value === value)!);
   }
+  if (key === "lostReason" && !fakeLeadOption(out)) out.push(fakeLeadOption(DEFAULT_LISTS.lostReason)!);
   return out;
 }
 
@@ -360,6 +375,9 @@ export function changeList(
     };
   }
 
+  if (isCounted(key, options, option.id)) {
+    return refuse(`"${option.value}" is counted in Reports, so it can't be deleted. You can rename or hide it.`);
+  }
   if (!option.hidden && !othersVisible) return refuse("At least one option has to stay visible.");
   return {
     ok: true,

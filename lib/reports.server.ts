@@ -9,7 +9,8 @@ import { leadScopeFilter, ownedCustomerFilter, type SessionUser } from "@/lib/se
 import { hasPermission } from "@/lib/permissions.server";
 import { computeForecast, computeReport, type Conversion, type Receipt, type ReportLead } from "@/lib/reports";
 import { cityLabel } from "@/lib/recordFields";
-import { getBusinessSettings } from "@/lib/settings.server";
+import { getSettings } from "@/lib/settings.server";
+import { fakeLeadOption, findOption } from "@/lib/lists";
 import { NOT_SPAM } from "@/lib/spamFilter";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 
@@ -56,14 +57,14 @@ async function loadReceipts(user: SessionUser): Promise<Receipt[]> {
  */
 export async function loadReport(user: SessionUser, period: { from?: Date | null; to?: Date | null }) {
   const canSeePayments = await hasPermission(user, "payments.view");
-  const [leads, customers, receipts, { forecastPercents }] = await Promise.all([
+  const [leads, customers, receipts, { lists, business }] = await Promise.all([
     Lead.find(
       { ...(await leadScopeFilter(user)), ...NOT_SPAM } as QueryFilter<LeadDoc>,
       "stage isSpam source city cityOther owner createdAt enquiryDate wonAt lostReason quotationValue finalDealValue"
     ).lean(),
     Customer.find({ convertedFromLead: { $ne: null } }, "convertedFromLead createdAt finalDealValue").lean(),
     canSeePayments ? loadReceipts(user) : Promise.resolve([]),
-    getBusinessSettings(),
+    getSettings(),
   ]);
 
   const conversions = new Map<string, Conversion>(
@@ -74,16 +75,19 @@ export async function loadReport(user: SessionUser, period: { from?: Date | null
   );
   const owners = await User.find({ _id: { $in: ownerIds } }, "name").lean();
 
+  const fake = fakeLeadOption(lists.lostReason);
   const rows = leads as unknown as ReportLead[];
   return {
     canSeePayments,
+    fakeName: fake?.value,
     report: computeReport({
       leads: rows,
       conversions,
       receipts,
       ...period,
       ownerNames: new Map(owners.map((o) => [String(o._id), o.name])),
+      isFake: (reason) => !!fake && findOption(lists, "lostReason", reason)?.id === fake.id,
     }),
-    forecast: computeForecast(rows, new Set(conversions.keys()), forecastPercents),
+    forecast: computeForecast(rows, new Set(conversions.keys()), business.forecastPercents),
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 
 import { StageQuickSelect } from "@/components/leads/StageQuickSelect";
 import { FollowUpDateCell } from "@/components/leads/FollowUpDateCell";
@@ -13,6 +14,7 @@ import { useBoundedTableHeight } from "@/lib/useBoundedTableHeight";
 import { formatCurrency } from "@/lib/format";
 import type { LeadClient, OwnerRef, TeamMember } from "@/lib/types";
 import { formatDate } from "@/lib/formatDate";
+import { daysSinceUpdate } from "@/lib/attention";
 import { UNASSIGNED_LABEL } from "@/lib/constants";
 import { OwnerQuickSelect } from "@/components/OwnerQuickSelect";
 import { useCanEditRecord } from "@/components/WhatsAppButton";
@@ -51,6 +53,7 @@ export function LeadsTable({
   onToggleSpam,
   onToggleMessageSent,
   selection,
+  daysSort,
 }: {
   leads: LeadClient[];
   showOwner: boolean;
@@ -82,6 +85,8 @@ export function LeadsTable({
   /** "Mark as spam" / "Not spam". Omitted where the action isn't offered. */
   onToggleSpam?: (lead: LeadClient) => void;
   onToggleMessageSent?: (lead: LeadClient) => void;
+  /** Shows the days since the last update, with a heading that turns the order round. */
+  daysSort?: { longestFirst: boolean; onToggle: () => void };
   /** Omitted entirely when the caller doesn't support bulk selection. */
   selection?: {
     selectedIds: string[];
@@ -183,6 +188,24 @@ export function LeadsTable({
                   Name
                 </span>
               </th>
+              {/* Beside the name, so a phone shows it without scrolling. */}
+              {daysSort && (
+                <th
+                  aria-sort={daysSort.longestFirst ? "descending" : "ascending"}
+                  className="w-px whitespace-nowrap px-4 py-2.5 text-right font-medium text-ink-secondary"
+                >
+                  <button
+                    type="button"
+                    onClick={daysSort.onToggle}
+                    title={daysSort.longestFirst ? "Longest wait first" : "Shortest wait first"}
+                    className="inline-flex items-center gap-1 hover:text-ink"
+                  >
+                    <span className="sm:hidden">Days</span>
+                    <span className="hidden sm:inline">Days since update</span>
+                    {daysSort.longestFirst ? <ArrowDown size={13} aria-hidden /> : <ArrowUp size={13} aria-hidden />}
+                  </button>
+                </th>
+              )}
               <th className="w-px whitespace-nowrap px-4 py-2.5 text-left font-medium text-ink-secondary">
                 Phone
               </th>
@@ -266,6 +289,11 @@ export function LeadsTable({
                     </span>
                   </span>
                 </td>
+                {daysSort && (
+                  <td className="w-px whitespace-nowrap px-4 py-2.5 text-right font-mono text-ink">
+                    {daysSinceUpdate(lead) ?? "-"}
+                  </td>
+                )}
                 <td className="w-px whitespace-nowrap px-4 py-2.5 font-mono text-ink-secondary">
                   {lead.phone ?? <span className="font-sans">Not recorded</span>}
                 </td>

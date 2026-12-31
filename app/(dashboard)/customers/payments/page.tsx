@@ -94,6 +94,7 @@ export default function PaymentsPage() {
             <thead className="sticky top-0 z-10 bg-[color-mix(in_srgb,var(--sidebar)_50%,white)]">
               <tr>
                 <th className={`${th} text-left`}>Customer</th>
+                <th className={`${th} text-left`}>Mobile</th>
                 <th className={`${th} text-left`}>Project</th>
                 <th className={`${th} text-right`}>Contract</th>
                 <th className={`${th} text-right`}>Received</th>
@@ -111,6 +112,7 @@ export default function PaymentsPage() {
                       {r.customer?.name ?? "-"}
                     </Link>
                   </td>
+                  <td className="px-4 py-2.5 font-mono text-ink-secondary">{r.customer?.phone ?? "-"}</td>
                   <td className="px-4 py-2.5 text-ink-secondary">{r.type}</td>
                   <td className="px-4 py-2.5 text-right font-mono">{formatCurrency(r.contractValue)}</td>
                   <td className="px-4 py-2.5 text-right font-mono">{formatCurrency(r.received)}</td>

@@ -504,6 +504,7 @@ export default function DashboardPage() {
         onOpenChange={(next) => {
           if (!next) setViewLeadId(null);
         }}
+        onChanged={refresh}
         onViewCustomer={setViewCustomerId}
       />
       <CustomerDetailModal

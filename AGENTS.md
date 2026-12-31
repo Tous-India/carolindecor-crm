@@ -36,6 +36,10 @@ store the option's text, so a rename rewrites the records. Values the code looks
 for by name are in `PROTECTED_VALUES` in [lib/lists.ts](lib/lists.ts): add to it
 before making code depend on another one.
 
+One option is linked by its id instead: the lost reason counted as "fake" in
+Reports. Admin may rename or hide it, not delete it. Find it with
+`fakeLeadOption()`, never by the text "Fake Lead".
+
 Settings → Business works the same way
 ([lib/businessSettings.ts](lib/businessSettings.ts)). Nothing saved, or a
 database that can't be read, means the starting values.

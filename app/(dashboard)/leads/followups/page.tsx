@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Flame, Plus } from "lucide-react";
 import { usePermissions } from "@/components/permissions/PermissionsProvider";
 import { EmptyState } from "@/components/EmptyState";
@@ -79,7 +79,12 @@ export default function FollowUpsPage() {
     EMPTY_PAYLOAD
   );
 
-  const leads = payload.leads;
+  // The Stuck list comes longest wait first; the heading turns it round.
+  const [longestFirst, setLongestFirst] = useState(true);
+  const leads = useMemo(
+    () => (window === "stuck" && !longestFirst ? [...payload.leads].reverse() : payload.leads),
+    [payload.leads, window, longestFirst]
+  );
   const counts = payload.counts;
   const { selectedIds, selection, clear } = useBulkSelection(leads.map((l) => l._id));
 
@@ -109,7 +114,7 @@ export default function FollowUpsPage() {
     });
     if (!ok) return;
 
-    const previous = leads;
+    const previous = payload.leads;
     mutate((p) => ({ ...p, leads: p.leads.filter((l) => l._id !== lead._id) }));
 
     const res = await fetch(`/api/leads/${lead._id}`, { method: "DELETE" });
@@ -198,7 +203,7 @@ export default function FollowUpsPage() {
       {(window === "stuck" || window === "nodate") && (
         <p className="text-sm text-ink-secondary">
           {window === "stuck"
-            ? `Open leads not contacted or updated for more than ${stuckDays} ${stuckDays === 1 ? "day" : "days"}, longest wait first.`
+            ? `Open leads not contacted or updated for more than ${stuckDays} ${stuckDays === 1 ? "day" : "days"}, ${longestFirst ? "longest" : "shortest"} wait first.`
             : "Open leads with no follow-up date."}
         </p>
       )}
@@ -216,6 +221,9 @@ export default function FollowUpsPage() {
         <LeadsTable
           leads={leads}
           selection={selection}
+          daysSort={
+            window === "stuck" ? { longestFirst, onToggle: () => setLongestFirst((v) => !v) } : undefined
+          }
           showOwner={can("leads.view_all")}
           canReassign={can("team.reassign")}
           members={members}
@@ -229,14 +237,17 @@ export default function FollowUpsPage() {
           onView={setViewLeadId}
           onEdit={setEditLead}
           onDelete={handleDelete}
-          onStageChange={(updated) =>
-            // No stage removes a lead from this list any more — Won is a
-            // label, and a Won lead with a follow-up date still has one.
+          onStageChange={(updated) => {
+            const before = leads.find((l) => l._id === updated._id);
             mutate((prev) => ({
               ...prev,
               leads: prev.leads.map((l) => (l._id === updated._id ? updated : l)),
-            }))
-          }
+            }));
+            // Lost takes a lead off the date tabs and Hot, and any change takes it
+            // off Stuck. Only once it is saved: this also runs before that,
+            // to show the new stage at once.
+            if (updated.updatedAt !== before?.updatedAt) refresh();
+          }}
           // A new date may move the lead out of the current window, and
           // always changes the tab counts — so refetch rather than merge.
           onHotChanged={() => {
@@ -345,8 +356,9 @@ export default function FollowUpsPage() {
             leads: prev.leads.map((l) => (l._id === updated._id ? updated : l)),
           }));
           setEditLead(null);
+          // The new stage or date may move it out of this tab.
+          refresh();
           if (meta?.customerCreated) {
-            refresh();
             setToast("Lead converted — customer record created.");
           } else {
             setToast("Lead updated");

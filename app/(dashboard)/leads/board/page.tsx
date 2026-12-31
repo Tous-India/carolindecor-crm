@@ -8,6 +8,7 @@ import { RefreshBar, Skeleton } from "@/components/Skeleton";
 import { SelectField, toOptions } from "@/components/SelectField";
 import { Toast, type ToastMessage } from "@/components/Toast";
 import { useCanEditRecord } from "@/components/WhatsAppButton";
+import { CustomerDetailModal } from "@/components/customers/CustomerDetailModal";
 import { AddLeadModal } from "@/components/leads/AddLeadModal";
 import { LeadDetailModal } from "@/components/leads/LeadDetailModal";
 import { StageBadge } from "@/components/leads/StageBadge";
@@ -26,6 +27,10 @@ import type { LeadClient, OwnerRef } from "@/lib/types";
 const EMPTY: LeadClient[] = [];
 /** Cards drawn per column at first; Lost alone can run to hundreds. */
 const PAGE = 30;
+/** Won keeps growing and is mostly history, so it shows only the newest wins. */
+const WON_SHOWN = 50;
+
+const customerTag = "shrink-0 rounded-brand bg-mint px-2 py-1 text-xs font-medium text-success";
 
 /** What a card is worth: the agreed price once there is one, else the quotation. */
 const cardValue = (l: LeadClient) => l.finalDealValue ?? l.quotationValue ?? 0;
@@ -49,6 +54,7 @@ export default function BoardPage() {
   const [over, setOver] = useState<Stage | null>(null);
   const [shown, setShown] = useState<Partial<Record<Stage, number>>>({});
   const [ownerFilter, setOwnerFilter] = useState("");
+  const [viewCustomerId, setViewCustomerId] = useState<string | null>(null);
   const [viewLeadId, setViewLeadId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage>(null);
 
@@ -66,6 +72,8 @@ export default function BoardPage() {
   const columns = useMemo(() => {
     const by = new Map<Stage, LeadClient[]>(STAGES.map((s) => [s, []]));
     for (const l of leads) if (!ownerFilter || ownerName(l) === ownerFilter) by.get(l.stage)?.push(l);
+    // Latest win first; the ones with no date won at the end.
+    by.get("Won")?.sort((a, b) => (b.wonAt ?? "").localeCompare(a.wonAt ?? "") || b.updatedAt.localeCompare(a.updatedAt));
     return by;
   }, [leads, ownerFilter]);
 
@@ -73,7 +81,7 @@ export default function BoardPage() {
     const lead = dragging;
     setDragging(null);
     setOver(null);
-    if (lead) void changeStage(lead, stage);
+    if (lead && !lead.isCustomer) void changeStage(lead, stage);
   }
 
   return (
@@ -113,7 +121,7 @@ export default function BoardPage() {
         <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-3 md:snap-none">
           {STAGES.map((stage) => {
             const cards = columns.get(stage) ?? [];
-            const limit = shown[stage] ?? PAGE;
+            const limit = stage === "Won" ? WON_SHOWN : (shown[stage] ?? PAGE);
             const value = cards.reduce((sum, l) => sum + Math.round(cardValue(l) * 100), 0) / 100;
             return (
               <section
@@ -140,17 +148,28 @@ export default function BoardPage() {
                     <StageBadge stage={stage} />
                     <span className="font-mono text-sm text-ink">{cards.length}</span>
                   </div>
-                  <p className="mt-1 font-mono text-xs text-ink-secondary">{formatCurrency(value)}</p>
+                  <p className="mt-1 flex flex-wrap justify-between gap-x-2 text-xs text-ink-secondary">
+                    <span className="font-mono">{formatCurrency(value)}</span>
+                    {stage === "Won" && cards.length > limit && <span>Showing the latest {limit}</span>}
+                  </p>
                 </header>
                 <ul className="min-h-24 flex-1 space-y-2 overflow-y-auto p-2">
                   {cards.slice(0, limit).map((lead) => {
-                    const editable = canEdit(lead);
+                    // A customer stays won, so the card can't go anywhere else.
+                    const editable = canEdit(lead) && !lead.isCustomer;
+                    const customerId = lead.convertedCustomerId;
                     const place = [sectorLabel(lead), cityLabel(lead)].filter(Boolean).join(", ");
                     return (
                       <li
                         key={lead._id}
                         draggable={editable && savingId === null}
                         onDragStart={(e) => {
+                          // Text selected on the card can be dragged even
+                          // when the card itself can't.
+                          if (!editable || savingId !== null) {
+                            e.preventDefault();
+                            return;
+                          }
                           // Firefox won't start a drag that carries nothing.
                           e.dataTransfer.setData("text/plain", lead._id);
                           e.dataTransfer.effectAllowed = "move";
@@ -181,8 +200,9 @@ export default function BoardPage() {
                           <span className="font-mono text-ink">
                             {cardValue(lead) ? formatCurrency(cardValue(lead)) : "No value yet"}
                           </span>
-                          {lead.nextFollowUpDate && (
-                            <span className={isOverdue(lead.nextFollowUpDate) ? "font-medium text-danger" : ""}>
+                          {/* Nothing is due on a customer's old lead, nor on a Lost one. */}
+                          {lead.nextFollowUpDate && !lead.isCustomer && (
+                            <span className={stage !== "Lost" && isOverdue(lead.nextFollowUpDate) ? "font-medium text-danger" : ""}>
                               Follow-up {formatDate(lead.nextFollowUpDate)}
                             </span>
                           )}
@@ -195,6 +215,21 @@ export default function BoardPage() {
                               disabled={savingId !== null}
                               ariaLabel={`Move ${lead.name}`}
                             />
+                          ) : lead.isCustomer ? (
+                            customerId ? (
+                              <button
+                                type="button"
+                                aria-label={`Open customer ${lead.name}`}
+                                onClick={() => setViewCustomerId(customerId)}
+                                className={`${customerTag} underline-offset-2 hover:underline`}
+                              >
+                                Customer
+                              </button>
+                            ) : (
+                              <span className={customerTag} title="This customer belongs to someone else">
+                                Customer
+                              </span>
+                            )
                           ) : (
                             <span />
                           )}
@@ -203,7 +238,7 @@ export default function BoardPage() {
                       </li>
                     );
                   })}
-                  {cards.length > limit && (
+                  {stage !== "Won" && cards.length > limit && (
                     <li>
                       <button
                         type="button"
@@ -227,10 +262,18 @@ export default function BoardPage() {
           if (!next) setViewLeadId(null);
         }}
         onChanged={refresh}
+        onViewCustomer={setViewCustomerId}
         onDeleted={(id) => {
           mutate((list) => list.filter((l) => l._id !== id));
           setToast("Lead deleted");
         }}
+      />
+      <CustomerDetailModal
+        customerId={viewCustomerId}
+        onOpenChange={(next) => {
+          if (!next) setViewCustomerId(null);
+        }}
+        onCustomerChanged={refresh}
       />
       <Toast message={toast} />
     </div>

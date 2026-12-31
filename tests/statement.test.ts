@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_BUSINESS } from "@/lib/businessSettings";
 import { summarisePayments } from "@/lib/payments";
 import { buildStatement, statementFilename, statementMessage } from "@/lib/statement";
@@ -39,6 +39,19 @@ describe("payment statement", () => {
     expect(statementFilename('A/B "x"\r\n', today, company)).toBe("Carol-InDecor-statement-A-B-x-2026-12-26.pdf");
     expect(statementFilename("आशा", today, company)).toBe("Carol-InDecor-statement-2026-12-26.pdf");
   });
+  it("carries the logo, and is still made without one that is missing or broken", async () => {
+    const data = buildStatement(project, customer, summary(70000), today, company);
+    const hasImage = (pdf: Buffer) => pdf.includes("/Subtype /Image");
+    expect(hasImage(await renderStatement(data))).toBe(true);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const bad of [() => Promise.reject(new Error("ENOENT")), async () => Buffer.from("not a png"), async () => Buffer.alloc(0)]) {
+      const pdf = await renderStatement(data, bad);
+      expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(pdf.length).toBeGreaterThan(5000);
+      expect(hasImage(pdf)).toBe(false);
+    }
+    quiet.mockRestore();
+  }, 30000);
   it("renders a PDF, long names and Hindi included", async () => {
     const long = { ...customer, name: `${"Venkatanarasimharajuvaripeta ".repeat(6)}आशा वर्मा`, address: "Flat 1204, Tower B, ".repeat(25) };
     const pdf = await renderStatement(buildStatement({ ...project, scope: "X".repeat(500) }, long, summary(70000), today, company));

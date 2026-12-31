@@ -184,12 +184,12 @@ export async function runChecks(
 }
 
 /** First sheet as objects keyed by header. Independent of the app's own reader. */
-export async function readXlsx(file: unknown): Promise<Record<string, unknown>[]> {
+export async function readXlsx(file: unknown, sheet = 0): Promise<Record<string, unknown>[]> {
   const ExcelJS = (await import("exceljs")).default;
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(new Uint8Array(file as Buffer).buffer as ArrayBuffer);
   const rows: unknown[][] = [];
-  book.worksheets[0].eachRow((r) => void rows.push((r.values as unknown[]).slice(1)));
+  book.worksheets[sheet].eachRow((r) => void rows.push((r.values as unknown[]).slice(1)));
   const [headers = [], ...body] = rows;
   return body.map((r) => Object.fromEntries(headers.map((h, i) => [String(h), r[i] ?? ""])));
 }

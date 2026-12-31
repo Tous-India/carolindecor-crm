@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     .sort({ projectDate: -1 })
     .populate({
       path: "customer",
-      select: "name owner",
+      select: "name phone owner",
       populate: { path: "owner", select: "name email" },
     })
     .lean();

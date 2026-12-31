@@ -28,6 +28,27 @@ import { LoadError } from "@/components/LoadError";
 import { Skeleton } from "@/components/Skeleton";
 import { enquiryDateOf } from "@/lib/recordFields";
 import { fetchJson } from "@/lib/fetchJson";
+import { daysSinceUpdate, followUpStatus, isStuck, type FollowUpStatus } from "@/lib/attention";
+import { useSettings } from "@/components/providers/SettingsProvider";
+
+const FOLLOW_UP_STYLES: Record<FollowUpStatus, string> = {
+  Overdue: "bg-danger/10 text-danger",
+  Today: "bg-butter text-ink",
+  Upcoming: "bg-sky text-ink",
+  "No date": "bg-neutral-pastel text-ink-secondary",
+};
+/** A field's value with its label beside it, wrapping under it on a phone. */
+function Labelled({ value, label, className }: { value?: string; label?: string | null; className: string }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {value}
+      {label && (
+        <span className={`whitespace-nowrap rounded-brand px-2 py-0.5 font-sans text-xs font-medium ${className}`}>{label}</span>
+      )}
+    </span>
+  );
+}
+const daysText = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
 
 export function LeadDetailModal({
   leadId,
@@ -46,6 +67,7 @@ export function LeadDetailModal({
   onViewCustomer?: (customerId: string) => void;
 }) {
   const { can } = usePermissions();
+  const { stuckDays } = useSettings();
   const confirm = useConfirm();
   const askOutcome = useStageOutcome();
   const [lead, setLead] = useState<LeadClient | null>(null);
@@ -215,12 +237,15 @@ export function LeadDetailModal({
 
     if (res.ok) {
       const data = await res.json();
-      setLead(data.lead);
+      // The route returns the bare lead; keep the resolved fields.
+      setLead((prev) => (prev ? { ...prev, ...data.lead, owner: prev.owner } : prev));
       setNote("");
     }
   }
 
   const open = !!leadId;
+  const followUp = lead ? followUpStatus(lead) : null;
+  const waited = lead ? daysSinceUpdate(lead) : null;
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -389,9 +414,11 @@ export function LeadDetailModal({
                         <Field
                           label="Next Follow-up"
                           value={
-                            lead.nextFollowUpDate
-                              ? formatDate(lead.nextFollowUpDate)
-                              : "-"
+                            <Labelled
+                              value={lead.nextFollowUpDate ? formatDate(lead.nextFollowUpDate) : followUp ? undefined : "-"}
+                              label={followUp}
+                              className={followUp ? FOLLOW_UP_STYLES[followUp] : ""}
+                            />
                           }
                           mono
                         />
@@ -407,6 +434,19 @@ export function LeadDetailModal({
                         <Field
                           label="Last Contacted"
                           value={formatDate(lead.lastContactedAt)}
+                          mono
+                        />
+                        <Field
+                          label="Days Since Update"
+                          value={
+                            waited !== null && isStuck(lead, stuckDays) ? (
+                              <Labelled label={`Stuck · ${daysText(waited)}`} className="bg-danger/10 text-danger" />
+                            ) : waited === null ? (
+                              "-"
+                            ) : (
+                              daysText(waited)
+                            )
+                          }
                           mono
                         />
                         <Field

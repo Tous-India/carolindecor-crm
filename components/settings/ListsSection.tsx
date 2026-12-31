@@ -17,6 +17,7 @@ import {
 import { fetchJson } from "@/lib/fetchJson";
 import {
   INTEREST_GROUPS,
+  isCounted,
   isProtected,
   LIST_KEYS,
   LIST_LABELS,
@@ -151,6 +152,7 @@ function ListEditor({ listKey }: { listKey: ListKey }) {
   function row(option: ListOption & { used: number }, peers: ListOption[]) {
     const place = peers.findIndex((o) => o.id === option.id);
     const locked = isProtected(listKey, option.value);
+    const counted = isCounted(listKey, options, option.id);
 
     if (renaming?.id === option.id) {
       return (
@@ -192,6 +194,7 @@ function ListEditor({ listKey }: { listKey: ListKey }) {
           </p>
           <p className="text-xs text-ink-secondary">
             {option.used === 1 ? "1 record" : `${option.used} records`}
+            {counted && " · counted as fake leads in Reports"}
           </p>
         </div>
         <div className="flex items-center">
@@ -245,8 +248,10 @@ function ListEditor({ listKey }: { listKey: ListKey }) {
               <button
                 type="button"
                 aria-label={`Delete ${option.value}`}
-                title={option.used ? "In use. Hide it instead." : undefined}
-                disabled={busy || option.used > 0}
+                title={
+                  counted ? "Counted in Reports. Rename or hide it instead." : option.used ? "In use. Hide it instead." : undefined
+                }
+                disabled={busy || counted || option.used > 0}
                 onClick={() => void remove(option)}
                 className={`${iconButton} hover:!bg-danger/10 hover:!text-danger`}
               >

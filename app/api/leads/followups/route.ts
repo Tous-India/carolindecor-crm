@@ -12,7 +12,7 @@ import type { QueryFilter } from "mongoose";
 import type { LeadDoc } from "@/models/Lead";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { NOT_SPAM } from "@/lib/spamFilter";
-import { lastTouched, NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
+import { lastTouched, NO_FOLLOW_UP_FILTER, NOT_LOST_FILTER, stuckFilter } from "@/lib/attention";
 
 function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
   if (window === "nodate") return NO_FOLLOW_UP_FILTER;
@@ -25,7 +25,7 @@ function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
       ...(lt ? { $lt: lt } : {}),
     },
     // The Hot tab filters by flag rather than by date range.
-    ...(window === "hot" ? { isHot: true } : {}),
+    ...(window === "hot" ? { isHot: true } : NOT_LOST_FILTER),
   };
 }
 
@@ -36,11 +36,10 @@ function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
  * count derived from a client-side slice of an unfiltered list would drift
  * the moment the list is paginated or capped.
  *
- * Every stage is included, except under No date and Stuck, which are about
- * open leads only. Won leads used to be excluded because they had
- * become customers and left the pipeline; "Won" is now a label with no side
- * effects, so a Won lead with a follow-up date still has a follow-up worth
- * surfacing.
+ * No date and Stuck are about open leads only. The date tabs leave out Lost
+ * leads, but not Won ones: "Won" is a label with no side effects, so a Won
+ * lead with a follow-up date still has a follow-up worth surfacing, until it
+ * is converted to a customer. Hot goes by the flag alone.
  */
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();

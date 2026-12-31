@@ -94,6 +94,7 @@ export default function CompletedProjectsPage() {
             <thead className="sticky top-0 z-10 bg-[color-mix(in_srgb,var(--sidebar)_50%,white)]">
               <tr>
                 <th className={`${th} text-left`}>Customer</th>
+                <th className={`${th} text-left`}>Mobile</th>
                 <th className={`${th} text-left`}>Project</th>
                 <th className={`${th} text-left`}>Handover date</th>
                 <th className={`${th} text-left`}>Financial year</th>
@@ -110,6 +111,7 @@ export default function CompletedProjectsPage() {
                       {(p.customer as CustomerRef)?.name ?? "-"}
                     </Link>
                   </td>
+                  <td className="px-4 py-2.5 font-mono text-ink-secondary">{(p.customer as CustomerRef)?.phone ?? "-"}</td>
                   <td className="max-w-72 truncate px-4 py-2.5 text-ink-secondary">
                     {p.type}
                     {p.scope ? ` · ${p.scope}` : ""}

@@ -18,7 +18,7 @@ import { excludeConverted } from "@/lib/convertedLeads";
 import { hasPermission } from "@/lib/permissions.server";
 import { loadLeadMetrics } from "@/lib/leadMetrics.server";
 import { NOT_SPAM } from "@/lib/spamFilter";
-import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
+import { NO_FOLLOW_UP_FILTER, NOT_LOST_FILTER, stuckFilter } from "@/lib/attention";
 import { leadIdsSharingMobile } from "@/lib/sharedMobile.server";
 import { projectsWithPayments } from "@/lib/paymentList.server";
 
@@ -68,10 +68,11 @@ export async function GET() {
    *  - Leads by Stage: a converted lead counts as Won, so the bars add up to
    *    All Leads exactly.
    *
-   * Follow-ups Due keeps matching the Follow-ups page (activeLeadFilter):
-   * converted and spam leads are out, every stage is in.
+   * The follow-up boxes keep matching the Follow-ups page: converted, spam
+   * and Lost leads are out, every other stage is in.
    */
   const activeLeadFilter = { ...(await excludeConverted(leadFilter)), ...NOT_SPAM };
+  const followUpFilter = { ...activeLeadFilter, ...NOT_LOST_FILTER };
   // Projects/ServiceRequests inherit ownership from their Customer.
   const relatedFilter = await ownedCustomerFilter(user);
 
@@ -108,7 +109,7 @@ export async function GET() {
     ]),
 
     Lead.countDocuments({
-      ...activeLeadFilter,
+      ...followUpFilter,
       nextFollowUpDate: { $ne: null, $lte: today },
     }),
 
@@ -131,7 +132,7 @@ export async function GET() {
     ]),
 
     Lead.find(
-      { ...activeLeadFilter, nextFollowUpDate: { $ne: null, $lte: today } },
+      { ...followUpFilter, nextFollowUpDate: { $ne: null, $lte: today } },
       "name phone stage nextFollowUpDate"
     )
       .sort({ nextFollowUpDate: 1 })
@@ -189,7 +190,7 @@ export async function GET() {
     // The same filters as the Follow-ups tabs these numbers link to.
     Lead.countDocuments({ ...activeLeadFilter, ...stuckFilter(stuckDays) } as QueryFilter<LeadDoc>),
     Lead.countDocuments({ ...activeLeadFilter, ...NO_FOLLOW_UP_FILTER } as QueryFilter<LeadDoc>),
-    Lead.countDocuments({ ...activeLeadFilter, nextFollowUpDate: { $ne: null, $lt: today } }),
+    Lead.countDocuments({ ...followUpFilter, nextFollowUpDate: { $ne: null, $lt: today } }),
     // null, not 0, for someone who may not see payments.
     canSeePayments
       ? projectsWithPayments(relatedFilter).then((rows) => {

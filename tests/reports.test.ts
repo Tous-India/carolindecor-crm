@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BUSINESS } from "@/lib/businessSettings";
 import { computeForecast, computeReport, everyMonth, reportColumns, type ReportLead } from "@/lib/reports";
+import { addDays, startOfToday } from "@/lib/followupDates";
 import { financialYear } from "@/lib/financialYear";
 import { computeLeadMetrics } from "@/lib/leadMetrics";
-import { daysSinceUpdate, stuckFilter } from "@/lib/attention";
+import { daysSinceUpdate, followUpStatus, isStuck, stuckFilter } from "@/lib/attention";
 
 let n = 0;
 const lead = (x: Partial<ReportLead>): ReportLead => ({ _id: `l${++n}`, stage: "New", createdAt: "2026-05-10T06:00:00Z", source: "Website", ...x });
@@ -192,4 +193,24 @@ it("counts the days since an update by the same rule as Stuck", () => {
   expect(daysSinceUpdate({ updatedAt: ago(-86_400_000), lastContactedAt: null }, now)).toBe(8);
   expect(daysSinceUpdate({ updatedAt: now, lastContactedAt: "2026-12-30" }, now)).toBe(0);
   expect(daysSinceUpdate({}, now)).toBeNull();
+});
+
+it("calls one lead stuck exactly when the Stuck tab would list it", () => {
+  const now = new Date("2026-12-26T10:00:00Z");
+  const before = stuckFilter(7, now).updatedAt.$lt.getTime();
+  const at = (ms: number, x: object = {}) => isStuck({ stage: "New", updatedAt: new Date(before + ms), ...x }, 7, now);
+  // 7 days and an hour is stuck, though it shows as 7 days.
+  expect([at(-3_600_000), at(-1), at(0), at(1)]).toEqual([true, true, false, false]);
+  expect(at(-1, { lastContactedAt: now })).toBe(false);
+  expect(at(-1, { stage: "On Hold" })).toBe(true);
+  for (const x of [{ stage: "Won" }, { stage: "Lost" }, { isSpam: true }, { convertedCustomerId: "c1" }]) expect(at(-1, x)).toBe(false);
+});
+
+it("labels a follow-up as the Follow-ups page files it", () => {
+  const on = (days: number, x: object = {}) => followUpStatus({ stage: "New", nextFollowUpDate: addDays(startOfToday(), days), ...x });
+  expect([on(-1), on(0), on(1), on(30)]).toEqual(["Overdue", "Today", "Upcoming", "Upcoming"]);
+  expect(followUpStatus({ stage: "New" })).toBe("No date");
+  // Won still counts while it has a date; it is not "missing" one.
+  expect([on(-1, { stage: "Won" }), followUpStatus({ stage: "Won" })]).toEqual(["Overdue", null]);
+  for (const x of [{ stage: "Lost" }, { isSpam: true }, { convertedCustomerId: "c1" }]) expect(on(-1, x)).toBeNull();
 });

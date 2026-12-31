@@ -1,5 +1,6 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { Statement } from "@/lib/statement";
 
 /**
@@ -34,6 +35,9 @@ const MUTED = "#46536b";
 const BLUE = "#046bd2";
 const LINE = "#d5dde8";
 
+/** The library can't read WebP, so this is a PNG made from carol-logo.webp. */
+const loadLogo = () => readFile(path.join(process.cwd(), "public", "brand", "carol-logo.png"));
+
 const s = StyleSheet.create({
   page: {
     fontFamily: ["Noto", "NotoDevanagari"] as unknown as string,
@@ -56,6 +60,9 @@ const s = StyleSheet.create({
   },
   // Beside a long address, which wraps instead of pushing the date off.
   headLeft: { flex: 1, paddingRight: 20 },
+  // The artwork is cropped mid-word, so the name is set as text beside it,
+  // as everywhere else (components/nav/BrandLockup).
+  logo: { width: 52, height: 52, marginRight: 12, alignSelf: "flex-start" },
   date: { flexShrink: 0 },
   brand: { fontSize: 20, fontWeight: 700, lineHeight: 1.2 },
   muted: { color: MUTED },
@@ -85,7 +92,7 @@ function Cells({ cells }: { cells: string[] }) {
   ));
 }
 
-function StatementDocument({ data }: { data: Statement }) {
+function StatementDocument({ data, logo }: { data: Statement; logo?: Buffer }) {
   const { company } = data;
   // The first word in ink and the rest in blue, as the brand is set elsewhere.
   const [first, ...rest] = company.name.split(" ");
@@ -93,6 +100,8 @@ function StatementDocument({ data }: { data: Statement }) {
     <Document title="Payment statement" author={company.name} language="en-IN">
       <Page size="A4" style={s.page}>
         <View style={s.head}>
+          {/* eslint-disable-next-line jsx-a11y/alt-text -- a PDF image has no alt */}
+          {logo ? <Image style={s.logo} src={{ data: logo, format: "png" }} /> : null}
           <View style={s.headLeft}>
             <Text style={s.brand}>
               {first} <Text style={{ color: BLUE }}>{rest.join(" ")}</Text>
@@ -164,4 +173,12 @@ function StatementDocument({ data }: { data: Statement }) {
   );
 }
 
-export const renderStatement = (data: Statement) => renderToBuffer(<StatementDocument data={data} />);
+/** A client still gets the statement when the logo is missing or can't be drawn. */
+export async function renderStatement(data: Statement, readLogo: () => Promise<Buffer> = loadLogo) {
+  try {
+    return await renderToBuffer(<StatementDocument data={data} logo={await readLogo()} />);
+  } catch (err) {
+    console.error("[statement] made without the logo:", err instanceof Error ? err.message : err);
+    return renderToBuffer(<StatementDocument data={data} />);
+  }
+}

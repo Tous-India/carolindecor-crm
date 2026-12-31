@@ -83,6 +83,8 @@ export type LeadClient = SiteFields & MessageSentMark & {
   // Set server-side on list responses: the Customer this lead was converted
   // into, or null. Used to guard against double-conversion in the UI.
   convertedCustomerId?: string | null;
+  /** On the board: this lead became a customer, whether or not the viewer may open them. */
+  isCustomer?: boolean;
   /** In the Spam view — see lib/spamFilter. */
   isSpam?: boolean;
   spamReasons?: SpamReason[];
@@ -138,6 +140,7 @@ export type CustomerClient = SiteFields & MessageSentMark & {
 export type CustomerRef = {
   _id: string;
   name: string;
+  phone?: string;
   owner?: OwnerRef | string;
 };
 

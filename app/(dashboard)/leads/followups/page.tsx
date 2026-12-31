@@ -237,14 +237,17 @@ export default function FollowUpsPage() {
           onView={setViewLeadId}
           onEdit={setEditLead}
           onDelete={handleDelete}
-          onStageChange={(updated) =>
-            // No stage removes a lead from this list any more — Won is a
-            // label, and a Won lead with a follow-up date still has one.
+          onStageChange={(updated) => {
+            const before = leads.find((l) => l._id === updated._id);
             mutate((prev) => ({
               ...prev,
               leads: prev.leads.map((l) => (l._id === updated._id ? updated : l)),
-            }))
-          }
+            }));
+            // Lost takes a lead off the date tabs, and any change takes it
+            // off Stuck. Only once it is saved: this also runs before that,
+            // to show the new stage at once.
+            if (updated.updatedAt !== before?.updatedAt) refresh();
+          }}
           // A new date may move the lead out of the current window, and
           // always changes the tab counts — so refetch rather than merge.
           onHotChanged={() => {
@@ -271,7 +274,7 @@ export default function FollowUpsPage() {
             setToast("Lead converted — customer record created. Moved to Customers.");
           }}
           rowClassName={(lead) =>
-            isOverdue(lead.nextFollowUpDate)
+            lead.stage !== "Lost" && isOverdue(lead.nextFollowUpDate)
               // Opaque, not bg-danger/5: the pinned Actions cell inherits the
               // row background, and a translucent tint would let the columns
               // scrolling underneath show through it.
@@ -281,6 +284,8 @@ export default function FollowUpsPage() {
           renderFollowUpCell={(lead) => {
             if (!lead.nextFollowUpDate) return "-";
             const dueDate = new Date(lead.nextFollowUpDate);
+            // Only the Hot tab still lists a Lost lead, and nothing is due on it.
+            if (lead.stage === "Lost") return <span className="text-ink-secondary">{formatDate(dueDate)}</span>;
             const overdue = isOverdue(lead.nextFollowUpDate);
             // Negative = in the past. The Tomorrow/Next-7 windows show
             // future dates, so the label can't assume "overdue or today".
@@ -353,8 +358,9 @@ export default function FollowUpsPage() {
             leads: prev.leads.map((l) => (l._id === updated._id ? updated : l)),
           }));
           setEditLead(null);
+          // The new stage or date may move it out of this tab.
+          refresh();
           if (meta?.customerCreated) {
-            refresh();
             setToast("Lead converted — customer record created.");
           } else {
             setToast("Lead updated");

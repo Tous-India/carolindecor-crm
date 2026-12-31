@@ -1,5 +1,5 @@
 import type { BusinessSettings } from "@/lib/businessSettings";
-import { STAGES, UNASSIGNED_LABEL, type Stage } from "@/lib/constants";
+import { LOST_REASON_FAKE, STAGES, UNASSIGNED_LABEL, type Stage } from "@/lib/constants";
 import { effectiveStage, type MetricLead } from "@/lib/leadMetrics";
 import { indiaDay } from "@/lib/payments";
 import { cityLabel, enquiryDateOf } from "@/lib/recordFields";
@@ -46,6 +46,8 @@ export type ReportRow = {
   won: number;
   /** How many of those leads are lost. */
   lost: number;
+  /** How many of the lost ones were lost as a fake lead. */
+  fake: number;
   /** leadsWon out of leads, with one decimal, or null when there were no leads. */
   conversion: number | null;
   quotationValue: number;
@@ -69,12 +71,14 @@ export const NOT_KNOWN = "Not recorded";
  * What each column measures, in words. Shared by the page and the export.
  * `when` is "this month" in the By month table and "in this period" when
  * dates are chosen. With neither, both won counts are the same number.
+ * `fakeName` is what the "Fake Lead" reason is called today.
  */
-export function reportColumns(when: "this month" | "in this period" | null) {
+export function reportColumns(when: "this month" | "in this period" | null, fakeName: string = LOST_REASON_FAKE) {
   return {
     leads: when ? `New leads ${when}` : "Leads",
     leadsWon: when ? "Of those leads, won so far" : "Won",
     lost: when ? "Of those leads, lost" : "Lost",
+    fake: when ? `Of those leads, ${fakeName}` : fakeName,
     conversion: when ? "Conversion of those leads" : "Conversion",
     quotationValue: when ? "Quotation value of those leads" : "Quotation value",
     won: when ? `Won ${when}` : "Won",
@@ -99,13 +103,42 @@ function finish(t: Tally): ReportRow {
 }
 
 const empty = (key: string, label = key): Tally => ({
-  key, label, leads: 0, won: 0, lost: 0, leadsWon: 0, quotationValue: 0, finalDealValue: 0, received: 0,
+  key, label, leads: 0, won: 0, lost: 0, fake: 0, leadsWon: 0, quotationValue: 0, finalDealValue: 0, received: 0,
 });
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthKey = (day: Date) => day.toISOString().slice(0, 7);
 const monthLabel = (key: string) =>
   /^\d{4}-\d{2}$/.test(key) ? `${MONTHS[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}` : key;
+
+/** What each salesperson's wins came to, by the month of the win. */
+export type SalesByPerson = {
+  people: { key: string; label: string }[];
+  /** `values` runs in the order of `people`. The month "Not recorded" holds wins with no date. */
+  rows: { key: string; label: string; values: number[]; total: number }[];
+  totals: number[];
+  total: number;
+};
+
+/** Every month from the first to the last, so a chart shows a quiet month as a gap in time. */
+export function everyMonth(keys: readonly string[]): { key: string; label: string }[] {
+  const months = keys.filter((k) => /^\d{4}-\d{2}$/.test(k)).sort();
+  if (!months.length) return [];
+  const out: { key: string; label: string }[] = [];
+  let [year, month] = months[0].split("-").map(Number);
+  const last = months[months.length - 1];
+  // One mistyped old date must not draw a century of empty months.
+  if ((Number(last.slice(0, 4)) - year) * 12 + Number(last.slice(5)) - month > 60) {
+    return [...new Set(months)].map((key) => ({ key, label: monthLabel(key) }));
+  }
+  for (;;) {
+    const key = `${year}-${String(month).padStart(2, "0")}`;
+    out.push({ key, label: monthLabel(key) });
+    if (key >= last) return out;
+    month += 1;
+    if (month > 12) [year, month] = [year + 1, 1];
+  }
+}
 
 export function computeReport(input: {
   leads: readonly ReportLead[];
@@ -115,6 +148,8 @@ export function computeReport(input: {
   from?: Date | null;
   to?: Date | null;
   ownerNames?: ReadonlyMap<string, string>;
+  /** Whether a lost reason is the one counted as fake. */
+  isFake?: (reason: string) => boolean;
 }) {
   const { conversions, from, to } = input;
   const converted = new Set(conversions.keys());
@@ -129,6 +164,11 @@ export function computeReport(input: {
   const byStage = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
   let dealsWithValue = 0;
   let wonWithoutDate = 0;
+  const isFake = input.isFake ?? ((reason: string) => reason === LOST_REASON_FAKE);
+  /** Month, then owner id, in paise. */
+  const sales = new Map<string, Map<string, number>>();
+  /** Everyone with a win on any date, so choosing dates never drops a column. */
+  const sellers = new Set<string>();
 
   /** Adds to the total and to the row it belongs to in each grouping. */
   const add = (keys: Partial<Record<ReportGroup, string>>, change: (t: Tally) => void) => {
@@ -159,6 +199,7 @@ export function computeReport(input: {
           t.leads += 1;
           t.quotationValue += paise(lead.quotationValue);
           if (isLost) t.lost += 1;
+          if (isLost && lead.lostReason && isFake(lead.lostReason)) t.fake += 1;
           if (stage === "Won") t.leadsWon += 1;
         }
       );
@@ -169,15 +210,19 @@ export function computeReport(input: {
       const when = lead.wonAt ?? sale?.at;
       const day = when ? indiaDay(when) : null;
       if (!day) wonWithoutDate += 1;
+      sellers.add(about.owner);
       // With no dates chosen every win counts; within a period, only one
       // known to fall inside it.
       if (day ? inPeriod(day) : everything) {
         const value = lead.finalDealValue ?? sale?.finalDealValue;
         if (value) dealsWithValue += 1;
-        add({ ...about, month: day ? monthKey(day) : NOT_KNOWN }, (t) => {
+        const month = day ? monthKey(day) : NOT_KNOWN;
+        add({ ...about, month }, (t) => {
           t.won += 1;
           t.finalDealValue += paise(value);
         });
+        const byOwner = sales.get(month) ?? new Map<string, number>();
+        sales.set(month, byOwner.set(about.owner, (byOwner.get(about.owner) ?? 0) + paise(value)));
       }
     }
   }
@@ -190,6 +235,9 @@ export function computeReport(input: {
     });
   }
 
+  const ownerLabel = (key: string) =>
+    key === UNASSIGNED_LABEL ? key : (input.ownerNames?.get(key) ?? "Removed member");
+
   const rows = Object.fromEntries(
     REPORT_GROUPS.map((group) => [
       group,
@@ -199,8 +247,8 @@ export function computeReport(input: {
           label:
             group === "month"
               ? monthLabel(t.key)
-              : group === "owner" && t.key !== UNASSIGNED_LABEL
-                ? (input.ownerNames?.get(t.key) ?? "Removed member")
+              : group === "owner"
+                ? ownerLabel(t.key)
                 : t.key,
         }))
         .sort((a, b) =>
@@ -211,8 +259,27 @@ export function computeReport(input: {
     ])
   ) as Record<ReportGroup, ReportRow[]>;
 
+  sellers.delete(UNASSIGNED_LABEL);
+  const people = [...sellers]
+    .map((key) => ({ key, label: ownerLabel(key) }))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key));
+  people.push({ key: UNASSIGNED_LABEL, label: UNASSIGNED_LABEL });
+  const salesByPerson: SalesByPerson = {
+    people,
+    // "Not recorded" sorts after the digits, so it comes last.
+    rows: [...sales].sort(([a], [b]) => a.localeCompare(b)).map(([key, byOwner]) => ({
+      key,
+      label: monthLabel(key),
+      values: people.map((p) => (byOwner.get(p.key) ?? 0) / 100),
+      total: [...byOwner.values()].reduce((sum, v) => sum + v, 0) / 100,
+    })),
+    totals: people.map((p) => [...sales.values()].reduce((sum, m) => sum + (m.get(p.key) ?? 0), 0) / 100),
+    total: total.finalDealValue / 100,
+  };
+
   return {
     total: finish(total),
+    salesByPerson,
     open: STAGES.reduce((n, s) => (s === "Won" || s === "Lost" ? n : n + byStage[s]), 0),
     byStage,
     groups: rows,

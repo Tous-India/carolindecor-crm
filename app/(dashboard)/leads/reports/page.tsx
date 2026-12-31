@@ -16,6 +16,7 @@ import { Card } from "@/components/Card";
 import { DateRangeFilter } from "@/components/DateRangeFilter";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadError } from "@/components/LoadError";
+import { SalesByPersonReport, TrendCharts } from "@/components/reports/ReportCharts";
 import { RefreshBar, TableSkeleton } from "@/components/Skeleton";
 import { useCachedResource } from "@/lib/useCachedResource";
 import { fetchJson } from "@/lib/fetchJson";
@@ -28,6 +29,7 @@ import {
   type computeForecast,
   type ReportGroup,
   type ReportRow,
+  type SalesByPerson,
 } from "@/lib/reports";
 import { STAGE_HEX, type Stage } from "@/lib/constants";
 
@@ -41,6 +43,7 @@ type ReportData = {
     leadsWon: number;
     won: number;
     lost: number;
+    fake: number;
     conversionRate: number;
     quotationValue: number;
     finalDealValue: number;
@@ -51,6 +54,9 @@ type ReportData = {
   };
   byStage: { stage: Stage; count: number }[];
   groups: Record<ReportGroup, Row[]>;
+  salesByPerson: SalesByPerson;
+  /** What the "Fake Lead" reason is called today. */
+  fakeName?: string;
   forecast: ReturnType<typeof computeForecast>;
 };
 
@@ -208,8 +214,11 @@ function ReportBody({
                 </button>
               ))}
             </div>
-            <GroupTable group={group} rows={data.groups[group]} totals={totals} filtered={filtered} />
+            <GroupTable group={group} rows={data.groups[group]} totals={totals} filtered={filtered} fakeName={data.fakeName} />
           </div>
+
+          <SalesByPersonReport sales={data.salesByPerson} />
+          <TrendCharts months={data.groups.month} lostReasons={data.groups.lostReason} />
         </>
       )}
 
@@ -242,11 +251,13 @@ function GroupTable({
   rows,
   totals,
   filtered,
+  fakeName,
 }: {
   group: ReportGroup;
   rows: Row[];
   totals: ReportData["totals"];
   filtered: boolean;
+  fakeName?: string;
 }) {
   if (rows.length === 0) {
     return (
@@ -285,7 +296,8 @@ function GroupTable({
   const money = totals.received !== null;
   // Enquired and won can only fall apart when the rows or the dates split time.
   const when = group === "month" ? "this month" : filtered ? "in this period" : null;
-  const names = reportColumns(when);
+  const names = reportColumns(when, fakeName);
+  const byMonth = group === "month";
   // Long names wrap rather than push the table wider.
   const head = `${th} min-w-24 whitespace-normal text-right align-bottom`;
   // The line where "these leads" ends and "sales closed then" begins.
@@ -299,6 +311,7 @@ function GroupTable({
             <th className={head}>{names.leads}</th>
             <th className={head}>{names.leadsWon}</th>
             <th className={head}>{names.lost}</th>
+            {byMonth && <th className={head}>{names.fake}</th>}
             <th className={head}>{names.conversion}</th>
             <th className={head}>{names.quotationValue}</th>
             {when && <th className={head + split}>{names.won}</th>}
@@ -313,6 +326,7 @@ function GroupTable({
               <td className={num}>{r.leads}</td>
               <td className={num}>{when ? r.leadsWon : r.won}</td>
               <td className={num}>{r.lost}</td>
+              {byMonth && <td className={num}>{r.fake}</td>}
               <td className={num}>{percentText(r.conversion)}</td>
               <td className={num}>{formatCurrency(r.quotationValue)}</td>
               {when && <td className={num + split}>{r.won}</td>}
@@ -327,6 +341,7 @@ function GroupTable({
             <td className={num}>{totals.all}</td>
             <td className={num}>{when ? totals.leadsWon : totals.won}</td>
             <td className={num}>{totals.lost}</td>
+            {byMonth && <td className={num}>{totals.fake}</td>}
             <td className={num}>{percentText(totals.all ? totals.conversionRate : null)}</td>
             <td className={num}>{formatCurrency(totals.quotationValue)}</td>
             {when && <td className={num + split}>{totals.won}</td>}

@@ -12,7 +12,7 @@ import type { QueryFilter } from "mongoose";
 import type { LeadDoc } from "@/models/Lead";
 import { excludeConverted } from "@/lib/convertedLeads";
 import { NOT_SPAM } from "@/lib/spamFilter";
-import { NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
+import { lastTouched, NO_FOLLOW_UP_FILTER, stuckFilter } from "@/lib/attention";
 
 function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
   if (window === "nodate") return NO_FOLLOW_UP_FILTER;
@@ -68,14 +68,16 @@ export async function GET(request: NextRequest) {
   const [leads, ...counts] = await Promise.all([
     Lead.find({ ...base, ...rangeToFilter(window, stuckDays) } as QueryFilter<LeadDoc>)
       // Hot first, then the page's own ordering within each group.
-      // Stuck leads have waited longest at the top.
-      .sort(window === "stuck" ? { updatedAt: 1 } : { isHot: -1, nextFollowUpDate: 1 })
+      .sort({ isHot: -1, nextFollowUpDate: 1 })
       .populate("owner", "name email")
       .lean(),
     ...FOLLOW_UP_WINDOWS.map((w) =>
       Lead.countDocuments({ ...base, ...rangeToFilter(w, stuckDays) } as QueryFilter<LeadDoc>)
     ),
   ]);
+
+  // Stuck leads: the longest wait first, whichever of the two dates it runs from.
+  if (window === "stuck") leads.sort((a, b) => (lastTouched(a) ?? 0) - (lastTouched(b) ?? 0));
 
   return NextResponse.json({
     window,

@@ -23,6 +23,27 @@ export function stuckFilter(days: number, now = new Date()) {
   };
 }
 
+/**
+ * Whole days since the lead was last contacted or changed, whichever is
+ * later: the same two dates and the same clock as stuckFilter, so a stuck
+ * lead always shows at least the number of days that makes it stuck.
+ */
+export function daysSinceUpdate(
+  lead: { updatedAt?: Date | string | null; lastContactedAt?: Date | string | null },
+  now = new Date()
+): number | null {
+  const last = lastTouched(lead);
+  return last === null ? null : Math.max(0, Math.floor((now.getTime() - last) / 86_400_000));
+}
+
+/** When that was, in milliseconds. */
+export function lastTouched(lead: { updatedAt?: Date | string | null; lastContactedAt?: Date | string | null }) {
+  const times = [lead.updatedAt, lead.lastContactedAt]
+    .map((d) => (d ? new Date(d).getTime() : NaN))
+    .filter((t) => !Number.isNaN(t));
+  return times.length ? Math.max(...times) : null;
+}
+
 /** Missing its source, name or mobile. */
 export const NEEDS_DETAILS_FILTER = {
   $or: [{ source: { $in: [null, ""] } }, { name: { $in: [null, "", NAME_NOT_RECORDED] } }, { phone: { $in: [null, ""] } }],

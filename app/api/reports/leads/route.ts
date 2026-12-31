@@ -5,8 +5,8 @@ import { requirePermission } from "@/lib/permissions.server";
 import { loadReport } from "@/lib/reports.server";
 import { REPORT_GROUP_LABELS, REPORT_GROUPS, type ReportGroup, type ReportRow } from "@/lib/reports";
 import { parseDay } from "@/lib/recordFields";
-import { STAGES } from "@/lib/constants";
-import { buildXlsx, exportFilename, fileResponse, type Column } from "@/lib/exportFile";
+import { LOST_REASON_FAKE, STAGES } from "@/lib/constants";
+import { buildWorkbook, sheetOf, exportFilename, fileResponse, type Column } from "@/lib/exportFile";
 
 /**
  * Sales report figures, on screen or as a spreadsheet (?format=xlsx).
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   if (!to.ok) return NextResponse.json({ error: to.error }, { status: 400 });
 
   await connectDB();
-  const { report, forecast, canSeePayments } = await loadReport(user!, { from: from.value, to: to.value });
+  const { report, forecast, canSeePayments, fakeName } = await loadReport(user!, { from: from.value, to: to.value });
 
   if (params.get("format") === "xlsx") {
     type Line = ReportRow & { group: ReportGroup };
@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
       { header: "New Leads", type: "number", value: (r) => r.leads },
       { header: "Of Those Leads, Won So Far", type: "number", value: (r) => r.leadsWon },
       { header: "Of Those Leads, Lost", type: "number", value: (r) => r.lost },
+      { header: `Of Those Leads, ${fakeName ?? LOST_REASON_FAKE}`, type: "number", value: (r) => r.fake },
       { header: "Conversion of Those Leads %", type: "number", value: (r) => r.conversion },
       { header: "Quotation Value", type: "number", value: (r) => r.quotationValue },
       { header: "Won (by Date Won)", type: "number", value: (r) => r.won },
@@ -51,7 +52,20 @@ export async function GET(request: NextRequest) {
         : []),
     ];
     const lines = REPORT_GROUPS.flatMap((group) => report.groups[group].map((r) => ({ ...r, group })));
-    return fileResponse(await buildXlsx(lines, columns, "Report"), exportFilename("report", "xlsx"), "xlsx");
+
+    const { people, rows, totals, total } = report.salesByPerson;
+    type Month = (typeof rows)[number];
+    const salesColumns: Column<Month>[] = [
+      { header: "Month Won", type: "text", value: (r) => r.label },
+      ...people.map((p, i): Column<Month> => ({ header: p.label, type: "number", value: (r) => r.values[i] })),
+      { header: "Total", type: "number", value: (r) => r.total },
+    ];
+    const salesRows = [...rows, { key: "total", label: "Total", values: totals, total }];
+    const file = await buildWorkbook([
+      sheetOf("Report", lines, columns),
+      sheetOf("Month by Salesperson", salesRows, salesColumns, { lastRowBold: true }),
+    ]);
+    return fileResponse(file, exportFilename("report", "xlsx"), "xlsx");
   }
 
   const withMoney = (row: ReportRow) => ({ ...row, received: canSeePayments ? row.received : null });
@@ -62,6 +76,7 @@ export async function GET(request: NextRequest) {
       leadsWon: report.total.leadsWon,
       won: report.total.won,
       lost: report.total.lost,
+      fake: report.total.fake,
       conversionRate: report.total.conversion ?? 0,
       quotationValue: report.total.quotationValue,
       finalDealValue: report.total.finalDealValue,
@@ -72,6 +87,8 @@ export async function GET(request: NextRequest) {
     },
     byStage: STAGES.map((stage) => ({ stage, count: report.byStage[stage] })),
     groups: Object.fromEntries(REPORT_GROUPS.map((g) => [g, report.groups[g].map(withMoney)])),
+    salesByPerson: report.salesByPerson,
+    fakeName,
     forecast,
   });
 }

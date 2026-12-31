@@ -285,6 +285,8 @@ export const LOST_REASONS = [
 /** Any text: Admin can change this list. See lib/lists. */
 export type LostReason = string;
 export const LOST_REASON_OTHER: LostReason = "Other";
+/** What the reports count as a fake lead. Admin may rename it: see fakeLeadOption in lib/lists. */
+export const LOST_REASON_FAKE: LostReason = "Fake Lead";
 
 /**
  * Why a lead sits in the Spam view.

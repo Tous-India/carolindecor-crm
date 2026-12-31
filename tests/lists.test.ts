@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as C from "@/lib/constants";
 import { INTAKE_INTERESTS } from "@/lib/websiteInterests";
 import {
-  changeList, DEFAULT_LISTS, filterOptions, findOption, formValues, isProtected, LIST_KEYS, parseInterestedIn,
+  changeList, DEFAULT_LISTS, fakeLeadOption, filterOptions, findOption, formValues, isCounted, isProtected, LIST_KEYS, parseInterestedIn,
   parseListChoice, PROTECTED_VALUES, readListAction, readSavedList, readSavedLists, visibleValues,
   type ListAction, type ListKey, type Lists, type ListOption,
 } from "@/lib/lists";
@@ -182,5 +182,32 @@ describe("editing a list", () => {
     for (const bad of [null, {}, { type: "drop" }, { type: "add" }, { type: "hide", id: "a" }, { type: "reorder", ids: [1] }, { type: "delete", id: { $ne: 1 } }])
       expect(readListAction(bad)).toBeNull();
     expect(readListAction({ type: "add", value: "  New   Town " })).toEqual({ type: "add", value: "New Town" });
+  });
+});
+
+describe("the reason counted as a fake lead", () => {
+  const start = DEFAULT_LISTS.lostReason;
+  const renamed = apply("lostReason", start, { type: "rename", id: "Fake Lead", value: "Not genuine" }).options;
+
+  it("is still found after a rename, and after its old name is used again", () => {
+    expect(fakeLeadOption(renamed)?.value).toBe("Not genuine");
+    const again = apply("lostReason", renamed, { type: "add", value: "Fake Lead" }).options;
+    expect(fakeLeadOption(again)?.value).toBe("Not genuine");
+    expect(findOption({ ...DEFAULT_LISTS, lostReason: again }, "lostReason", "Fake Lead")?.id).toBe("new-id");
+  });
+  it("can be hidden but not deleted, whatever it is called", () => {
+    expect(refused("lostReason", { type: "hide", id: "Fake Lead", hidden: true })).toBeNull();
+    expect(refused("lostReason", { type: "delete", id: "Fake Lead" })).toMatch(/counted in Reports/);
+    expect(refused("lostReason", { type: "delete", id: "Fake Lead" }, renamed)).toMatch(/"Not genuine" is counted/);
+    expect(refused("lostReason", { type: "delete", id: "Competitor" })).toBeNull();
+    expect(isCounted("source", start, "Fake Lead")).toBe(false);
+  });
+  it("is put back if a saved list lost it, and taken by name if it was added again", () => {
+    const without = start.filter((o) => o.id !== "Fake Lead");
+    expect(fakeLeadOption(readSavedList("lostReason", without)!)?.id).toBe("Fake Lead");
+    const readded = readSavedList("lostReason", [...without, { id: "x1", value: "Fake Lead" }])!;
+    expect(fakeLeadOption(readded)?.id).toBe("x1");
+    expect(readded).toHaveLength(start.length);
+    expect(readSavedList("lostReason", renamed)).toHaveLength(start.length);
   });
 });

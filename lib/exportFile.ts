@@ -58,11 +58,27 @@ export function buildCsv<T>(rows: T[], columns: Column<T>[]): Buffer {
   return Buffer.from("﻿" + lines.join("\r\n") + "\r\n", "utf8");
 }
 
-export async function buildXlsx<T>(
-  rows: T[],
-  columns: Column<T>[],
-  sheetName: string
-): Promise<Buffer> {
+export async function buildXlsx<T>(rows: T[], columns: Column<T>[], sheetName: string): Promise<Buffer> {
+  return buildWorkbook([sheetOf(sheetName, rows, columns)]);
+}
+
+export type Sheet = { name: string; addTo: (book: ExcelJS.Workbook) => void };
+
+export const sheetOf = <T>(name: string, rows: T[], columns: Column<T>[], opts: { lastRowBold?: boolean } = {}): Sheet => ({
+  name,
+  addTo: (book) => addSheet(book, name, rows, columns, opts.lastRowBold),
+});
+
+/** Several sheets in one file, in this order. */
+export async function buildWorkbook(sheets: Sheet[]): Promise<Buffer> {
+  const book = new ExcelJS.Workbook();
+  for (const sheet of sheets) sheet.addTo(book);
+  // writeBuffer returns exceljs's own Buffer type, which is an ArrayBuffer at
+  // runtime — hence the conversion rather than a cast.
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
+
+function addSheet<T>(book: ExcelJS.Workbook, sheetName: string, rows: T[], columns: Column<T>[], lastRowBold?: boolean) {
   // Cells are written as real types, not strings: a date typed as text can't
   // be sorted or filtered as a date, and an amount as text breaks SUM.
   const aoa: (string | number | Date | null)[][] = [
@@ -78,7 +94,6 @@ export async function buildXlsx<T>(
     ),
   ];
 
-  const book = new ExcelJS.Workbook();
   // Frozen header row — the reason for moving off the community xlsx build,
   // which writes no <pane> element at all.
   const sheet = book.addWorksheet(sheetName, {
@@ -90,6 +105,7 @@ export async function buildXlsx<T>(
   // Bold header. Also the reason for the move: cell styling is a SheetJS Pro
   // feature, so `cell.s` was silently dropped and the header came out plain.
   sheet.getRow(1).font = { bold: true };
+  if (lastRowBold) sheet.getRow(aoa.length).font = { bold: true };
 
   // Number and date formats. Without an explicit format the date cells render
   // as the underlying serial.
@@ -114,10 +130,6 @@ export async function buildXlsx<T>(
     }, col.header.length);
     sheet.getColumn(i + 1).width = Math.min(Math.max(widest + 2, 10), 40);
   });
-
-  // writeBuffer returns exceljs's own Buffer type, which is an ArrayBuffer at
-  // runtime — hence the conversion rather than a cast.
-  return Buffer.from(await book.xlsx.writeBuffer());
 }
 
 /** carol-indecor-leads-2026-08-07.csv */

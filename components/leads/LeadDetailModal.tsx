@@ -28,6 +28,7 @@ import { LoadError } from "@/components/LoadError";
 import { Skeleton } from "@/components/Skeleton";
 import { enquiryDateOf } from "@/lib/recordFields";
 import { fetchJson } from "@/lib/fetchJson";
+import { daysSinceUpdate } from "@/lib/attention";
 
 export function LeadDetailModal({
   leadId,
@@ -409,6 +410,7 @@ export function LeadDetailModal({
                           value={formatDate(lead.lastContactedAt)}
                           mono
                         />
+                        <Field label="Days Since Update" value={String(daysSinceUpdate(lead) ?? "-")} mono />
                         <Field
                           label="Created"
                           value={formatDate(lead.createdAt)}

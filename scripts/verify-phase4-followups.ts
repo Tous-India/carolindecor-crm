@@ -46,13 +46,13 @@ void runChecks("verify phase 4, follow-ups and board (writes ZZ TEST data, clean
   console.log("1. Lost leads and follow-ups");
   const lost = { stage: "Lost", lostReason: "Competitor" };
   const [lostOverdue] = await Promise.all([
-    lead("lost overdue", { ...lost, nextFollowUpDate: day(-3) }),
+    lead("lost overdue", { ...lost, isHot: true, nextFollowUpDate: day(-3) }),
     lead("lost today", { ...lost, nextFollowUpDate: day(0) }),
     lead("lost tomorrow", { ...lost, nextFollowUpDate: day(1) }),
-    lead("open overdue", { nextFollowUpDate: day(-3) }),
+    lead("open overdue", { isHot: true, nextFollowUpDate: day(-3) }),
     lead("open today", { nextFollowUpDate: day(0) }),
     lead("open tomorrow", { nextFollowUpDate: day(1) }),
-    lead("won overdue", { stage: "Won", finalDealValue: 1000, wonAt: day(-1), nextFollowUpDate: day(-3) }),
+    lead("won overdue", { stage: "Won", finalDealValue: 1000, wonAt: day(-1), isHot: true, nextFollowUpDate: day(-3) }),
   ]);
   const windowOf = async (w: string, s: Session = sA) =>
     (await api(s, "GET", `/api/leads/followups?window=${w}`)).body as { leads: { _id: string; stage: string }[]; counts: Record<string, number> };
@@ -61,14 +61,19 @@ void runChecks("verify phase 4, follow-ups and board (writes ZZ TEST data, clean
   check("no Lost lead in Today, Tomorrow, Next 7 days or Overdue", tabs.every((t) => t.leads.every((l) => l.stage !== "Lost")) && tabs.map((t) => t.leads.length).join() === "1,1,2,2", tabs.map((t) => t.leads.length));
   check("…nor in their counts", [tabs[0].counts.today, tabs[0].counts.tomorrow, tabs[0].counts.next7, tabs[0].counts.overdue].join() === "1,1,2,2", tabs[0].counts);
   check("Won still counts", tabs[3].leads.some((l) => l.stage === "Won"));
+  const hot = await windowOf("hot");
+  check("Hot: no Lost lead in the list or the count; open and Won ones stay", hot.leads.map((l) => l.stage).sort().join() === "New,Won" && hot.counts.hot === 2, { stages: hot.leads.map((l) => l.stage), n: hot.counts.hot });
+  check("…the hot mark stays on the lead", (await Lead.findById(lostOverdue, "isHot").lean())?.isHot === true);
   const d = await dash();
   check("Dashboard: due box, due list and overdue leave them out", d.metrics.followUpsDueToday === 3 && d.followUpsDue.length === 3 && d.followUpsDue.every((l: { stage: string }) => l.stage !== "Lost") && d.attention.overdueFollowUps === 2, { m: d.metrics.followUpsDueToday, a: d.attention });
   const kept = await Lead.findById(lostOverdue, "nextFollowUpDate").lean();
   check("the date stays on the lead", kept?.nextFollowUpDate?.getTime() === day(-3).getTime());
   const reopened = await api(sA, "PATCH", `/api/leads/${lostOverdue}`, { stage: "Contacted" });
   check("reopened, it is back in Overdue with the same date", reopened.status === 200 && (await windowOf("overdue")).leads.some((l) => l._id === lostOverdue) && String(reopened.body.lead.nextFollowUpDate).slice(0, 10) === day(-3).toISOString().slice(0, 10));
+  const hotAgain = await windowOf("hot");
+  check("…and in Hot", hotAgain.counts.hot === 3 && hotAgain.leads.some((l) => l._id === lostOverdue));
   await api(sA, "PATCH", `/api/leads/${lostOverdue}`, { stage: "Lost", lostReason: "Competitor" });
-  check("lost again, it leaves again", (await windowOf("overdue")).counts.overdue === 2 && (await dash()).attention.overdueFollowUps === 2);
+  check("lost again, it leaves again", (await windowOf("hot")).counts.hot === 2 && (await windowOf("overdue")).counts.overdue === 2 && (await dash()).attention.overdueFollowUps === 2);
 
   console.log("2. Board");
   const became = await lead("became", { stage: "Negotiation", nextFollowUpDate: day(-3) });

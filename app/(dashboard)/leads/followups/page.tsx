@@ -243,7 +243,7 @@ export default function FollowUpsPage() {
               ...prev,
               leads: prev.leads.map((l) => (l._id === updated._id ? updated : l)),
             }));
-            // Lost takes a lead off the date tabs, and any change takes it
+            // Lost takes a lead off the date tabs and Hot, and any change takes it
             // off Stuck. Only once it is saved: this also runs before that,
             // to show the new stage at once.
             if (updated.updatedAt !== before?.updatedAt) refresh();
@@ -274,7 +274,7 @@ export default function FollowUpsPage() {
             setToast("Lead converted — customer record created. Moved to Customers.");
           }}
           rowClassName={(lead) =>
-            lead.stage !== "Lost" && isOverdue(lead.nextFollowUpDate)
+            isOverdue(lead.nextFollowUpDate)
               // Opaque, not bg-danger/5: the pinned Actions cell inherits the
               // row background, and a translucent tint would let the columns
               // scrolling underneath show through it.
@@ -284,8 +284,6 @@ export default function FollowUpsPage() {
           renderFollowUpCell={(lead) => {
             if (!lead.nextFollowUpDate) return "-";
             const dueDate = new Date(lead.nextFollowUpDate);
-            // Only the Hot tab still lists a Lost lead, and nothing is due on it.
-            if (lead.stage === "Lost") return <span className="text-ink-secondary">{formatDate(dueDate)}</span>;
             const overdue = isOverdue(lead.nextFollowUpDate);
             // Negative = in the past. The Tomorrow/Next-7 windows show
             // future dates, so the label can't assume "overdue or today".

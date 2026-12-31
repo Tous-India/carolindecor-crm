@@ -25,7 +25,8 @@ function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
       ...(lt ? { $lt: lt } : {}),
     },
     // The Hot tab filters by flag rather than by date range.
-    ...(window === "hot" ? { isHot: true } : NOT_LOST_FILTER),
+    ...(window === "hot" ? { isHot: true } : {}),
+    ...NOT_LOST_FILTER,
   };
 }
 
@@ -36,10 +37,11 @@ function rangeToFilter(window: FollowUpWindow, stuckDays: number) {
  * count derived from a client-side slice of an unfiltered list would drift
  * the moment the list is paginated or capped.
  *
- * No date and Stuck are about open leads only. The date tabs leave out Lost
- * leads, but not Won ones: "Won" is a label with no side effects, so a Won
- * lead with a follow-up date still has a follow-up worth surfacing, until it
- * is converted to a customer. Hot goes by the flag alone.
+ * No date and Stuck are about open leads only. The date tabs and Hot leave
+ * out Lost leads, but not Won ones: "Won" is a label with no side effects, so
+ * a Won lead with a follow-up date still has a follow-up worth surfacing,
+ * until it is converted to a customer. The hot mark itself stays on a Lost
+ * lead, so it is back here if the lead is reopened.
  */
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();

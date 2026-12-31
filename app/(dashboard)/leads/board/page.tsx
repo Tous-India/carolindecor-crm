@@ -81,7 +81,7 @@ export default function BoardPage() {
     const lead = dragging;
     setDragging(null);
     setOver(null);
-    if (lead) void changeStage(lead, stage);
+    if (lead && !lead.isCustomer) void changeStage(lead, stage);
   }
 
   return (
@@ -164,6 +164,12 @@ export default function BoardPage() {
                         key={lead._id}
                         draggable={editable && savingId === null}
                         onDragStart={(e) => {
+                          // Text selected on the card can be dragged even
+                          // when the card itself can't.
+                          if (!editable || savingId !== null) {
+                            e.preventDefault();
+                            return;
+                          }
                           // Firefox won't start a drag that carries nothing.
                           e.dataTransfer.setData("text/plain", lead._id);
                           e.dataTransfer.effectAllowed = "move";
